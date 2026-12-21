@@ -1,4 +1,4 @@
-# HP Core 0.5 — native BCD multiplication, division and square root
+# HP Core 0.6 — native BCD real arithmetic
 
 Independent native C99 arithmetic library for the HP Voyager project.
 Based on documentation, the user's supplied HP-15C ROM disassembly,
@@ -6,6 +6,42 @@ captured original firmware execution traces, and historical HP mathematics.
 Not an instruction-fetch emulator and not full calculator firmware.
 
 
+
+## v0.6: ADD/SUB, original HP real floating-point arithmetic
+
+Added `math/addsub.c` and `math/addsub.h`, exported through `hp_core.h`.
+Public calls `hp_add_real(y,x,&result)` and `hp_sub_real(y,x,&result)`
+share the canonical 56-bit packed BCD format and range statuses used by
+MUL/DIV. The observer-compatible native C numeric routine
+`hp_addsub_rom(&state, subtract, observer, context)` begins at
+10BF for addition, 10BE for subtraction. It uses structured branches
+and ALU primitives, no fetch/decode emulator or floating point.
+
+| ROM address | Role |
+|---|---|
+| 10BE | Negate sign nibble for subtraction |
+| 10BF–10CB | Separate sign/mantissa; bias exponents by +500 |
+| 10CC–10E3 | Zero handling; order by exponent then mantissa |
+| 10E4–10F0 | Different signs: complement, extra decade when exponents differ |
+| 10F1–10FA | Align smaller operand by decimal shift with sign extension |
+| 10FB–1106 | Add, remove exponent bias |
+| 0EF8–0F1F | Shared normalization and rounding |
+
+The existing MUL normalization and finalizer were factored into private
+shared functions (declared in finalize.h), with no intended change
+in behavior. SQRT's existing observer path is unchanged.
+
+Validation:
+- 406 actual ROM executions (203 ADD + 203 SUB), re-executed with the
+  retained pinned Nonpareil harness binary; 70,185 pre-instruction
+  register snapshots plus 406 return states, zero mismatches.
+- Independent Python Decimal oracle: 26,613 pairs for both ADD and SUB,
+  53,226 comparisons, zero differences. All earlier regression suites pass.
+- The tests compare the numeric core, not the real physical CPU or UI.
+  The original overflow/underflow policy is not implemented; canonical
+  API reports statuses without writing output.
+- Reference traces, hashes, assembly and live recapture procedure:
+  `reference/addsub/`.
 
 ## v0.5: integrated multiplication and division
 
@@ -227,7 +263,7 @@ On Linux with a C99 compiler, make, Python 3 (standard library only):
 
     make test
 
-Embedded compilation uses nut/nut.c, nut/alu.c, math/real.c, math/sqrt.c and math/muldiv.c.
+Embedded compilation uses nut/nut.c, nut/alu.c, math/real.c, math/sqrt.c, math/muldiv.c and math/addsub.c.
 No libm, heap allocation, or emulator required by the library.
 The test harness uses Linux shared library/Python ctypes.
 
@@ -257,4 +293,4 @@ scope. No performance work was attempted in v0.2.
 - ProtoSYSTEM Owner's Manual, class 2 fields:
   https://literature.hpcalc.org/community/hp41-protosystem.pdf#page=15
 
-Next: investigate real addition/subtraction exponent alignment and the transcendental routines, preserving decimal precision and rounding.
+Next: investigate the transcendental routines, preserving decimal precision and rounding.
