@@ -16,5 +16,6 @@ test: libhpcore.so
 	$(PYTHON) tests/test_power.py
 	$(PYTHON) tests/test_trig.py
 	$(PYTHON) tests/test_inverse_trig.py
+	$(PYTHON) tests/test_hyperbolic.py
 clean:
 	rm -f libhpcore.so

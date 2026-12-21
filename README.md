@@ -8,7 +8,7 @@
 
 [Project philosophy](#why-voyager-core) · [Architecture](#architecture) · [Current capabilities](#current-capabilities) · [Validation](#validation) · [Getting started](#getting-started) · [Historical references](#historical-references)
 
-> **Status:** v0.14 — experimental real-number arithmetic core, based on the HP-15C numerical routines. Not a complete calculator or a cycle-accurate emulator. Licensing is limited in scope; see [License and provenance](#license-and-provenance).
+> **Status:** v0.15 — experimental real-number arithmetic core, based on the HP-15C numerical routines. Not a complete calculator or a cycle-accurate emulator. Licensing is limited in scope; see [License and provenance](#license-and-provenance).
 
 ---
 
@@ -50,6 +50,8 @@ An emulator preserves a machine as it was. Voyager Core explores how its numeric
         | ADD / SUB   MUL / DIV   SQRT             |
         | LN / EXP    LOG / 10^x / y^x             |
         | SIN / COS / TAN   ASIN / ACOS / ATAN     |
+        | SINH / COSH / TANH                       |
+        | ASINH / ACOSH / ATANH                    |
         +------------------------------------------+
                             |
           Shared decimal normalization and rounding
@@ -118,6 +120,10 @@ See [the trigonometric reconstruction](reference/trig/README.md).
 
 Inverse trigonometry uses a shared decimal vector-rotation kernel. ASIN and ACOS reuse the extended multiplication, square root and division routines; complementary angles are resolved before the final rounding. See [the inverse trigonometric reconstruction](reference/inverse-trig/README.md).
 
+### Hyperbolic functions: preserving small residuals
+
+SINH, COSH, TANH and their inverses reuse the existing decimal kernels. The reconstructed firmware paths retain the exponential residual and evaluate logarithms of one plus a small increment without premature rounding. Measured compatibility also includes unusual domain-boundary behavior, documented in [the hyperbolic reconstruction](reference/hyperbolic/README.md).
+
 ### The value of an extra digit
 
 A particularly revealing regression test compares two ways of evaluating 2 raised to the third power:
@@ -145,6 +151,7 @@ This is a concrete example from [tests/test_power.py](tests/test_power.py), not 
 | LOG, 10^x, y^x | Real common logarithm and powers | [Power](reference/power/README.md) |
 | SIN, COS, TAN | Real trig; DEG/RAD/GRAD | [Trig](reference/trig/README.md) |
 | ASIN, ACOS, ATAN | Real inverse trig; DEG/RAD/GRAD | [Inverse trig](reference/inverse-trig/README.md) |
+| SINH, COSH, TANH, ASINH, ACOSH, ATANH | Real hyperbolic functions | [Hyperbolic](reference/hyperbolic/README.md) |
 | Historical annotations | ROM-to-C stage mapping throughout existing core | [ROM commentary](reference/rom-comments/README.md) |
 
 The HP-15C is the current numerical reference. The broader Voyager family is a long-term research direction, not a claim of existing HP-11C, HP-12C or HP-16C compatibility.
@@ -163,11 +170,12 @@ Selected recorded results from previous releases:
 | LOG / 10^x / y^x (v0.10) | 807 output/status/flag comparisons | 0 |
 | SIN/COS/TAN (v0.11–0.12) | 999 captured reference cases | 0 |
 | ASIN/ACOS/ATAN (v0.14) | 1,080 captured reference cases (including 300 domain errors) | 0 |
+| Hyperbolic functions (v0.15) | 1,284 captured reference cases (including 244 domain errors and 136 overflows) | 0 |
 | Structured trig refactor versus v0.11 | 43,173 additional calculations | 0 |
 
 These are different kinds of evidence, not additive counts of unique mathematical inputs. Some releases ran live emulator campaigns; later releases replay retained reference data or compare against earlier C versions. Independent integer and Python Decimal tests provide a separate check where implemented.
 
-The v0.13 documentation pass was recorded as passing all nine default regression scripts, with identical release-library bytes compared with v0.12 under the recorded GCC configuration. The v0.14 native implementation also passes the previous regression suite and the new inverse-trig tests. Neither these results nor the table above constitute exhaustive verification, physical-silicon validation, or a proof of correctly rounded results for every function.
+The v0.13 documentation pass was recorded as passing all nine default regression scripts, with identical release-library bytes compared with v0.12 under the recorded GCC configuration. The v0.14 native implementation also passes the previous regression suite and the new inverse-trig tests. The v0.15 native implementation passes the complete regression suite including the new hyperbolic tests. Neither these results nor the table above constitute exhaustive verification, physical-silicon validation, or a proof of correctly rounded results for every function.
 
 Evidence and reproduction details: [tests/](tests/), [reference/](reference/), [historical release notes](#development-history).
 
@@ -244,9 +252,10 @@ The repository retains the incremental work from the first digit primitives thro
 
 [Read the complete original release notes (v0.1–0.13)](https://github.com/cromagn/voyager-core/blob/573c9b8ca85df659cf777c6990150dacb2a2c8ad/README.md) · [Browse the Git history](https://github.com/cromagn/voyager-core/commits/main/)
 
+- **v0.15:** six real hyperbolic functions, extended EXP residual and LN(1+x) paths, 1,284 reference comparisons.
+
 ### Research directions
 
-- Hyperbolic and inverse hyperbolic functions.
 - Complex arithmetic, matrices, numerical integration and equation solving.
 - A separate RPN stack, program execution and calculator application layer.
 - Appropriate financial and integer-arithmetic layers for other Voyager-inspired applications.

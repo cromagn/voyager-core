@@ -1,5 +1,7 @@
 #include "trans.h"
 #include "finalize.h"
+#include "sqrt.h"
+#include "addsub.h"
 
 /* Real-mode logarithm and exponential, expressed as native C algorithms.
  * ROM addresses annotate micro-operations, not dispatch targets. */
@@ -8,6 +10,7 @@ typedef struct {
     hp_md_observer observer;
     void *context;
     unsigned flags, steps;
+    nut_word scratch[4];
 } trans_ctx;
 #define OBS(pc) do { if (++t->steps > 100000u) return HP_MD_INVALID; \
     if (t->observer) t->observer((pc),s,t->context); } while (0)
@@ -32,6 +35,112 @@ typedef struct {
 #define SHARED(fn) fn(s,t->observer,t->context)
 #define SHCALL(pc,next,fn) do { J2(pc,next); hp_md_status r=SHARED(fn); if(r!=HP_MD_OK)return r; } while(0)
 
+/* Local numeric scratch stack, corresponding to RAM 4–7 in the ROM.
+ * 101E pushes extended B/A; 2268 recalls the top; 1053/1058 prepare a
+ * saved operand for add, multiply or divide. No calculator RAM is exposed. */
+/* Original NUT ROM (user-supplied dump):
+ *   101E: 04E      C=0 W
+ *   101F: 270      SEL RAM
+ *   1020: 178      C=REG 5
+ *   1021: 1A8      REG=C 6
+ *   1022: 138      C=REG 4
+ *   1023: 168      REG=C 5
+ *   1024: 0CE      C=B W
+ *   1025: 0BE      AC EX S
+ *   1026: 11E      A=C S
+ *   1027: 128      REG=C 4
+ *   1028: 1F8      C=REG 7
+ *   1029: 0BA      AC EX M
+ *   102A: 19C      PT= 11
+ *   102B: 3EA      A SL WP
+ *   102C: 3EA      A SL WP
+ *   102D: 3EA      A SL WP
+ *   102E: 0BA      AC EX M
+ *   102F: 1E8      REG=C 7
+ *   1030: 0AA      AC EX WP
+ *   1031: 38A      A SR WP
+ *   1032: 38A      A SR WP
+ *   1033: 38A      A SR WP
+ *   1034: 0EB      JNC 1051
+ *   1051: 35C      PT= 12
+ *   1052: 3E0      RTN
+ */
+static void hyper_push(trans_ctx *t){
+    nut_state *s=t->s;
+    t->scratch[2]=t->scratch[1];t->scratch[1]=t->scratch[0];
+    nut_alu(s,NUT_C_FROM_B,NUT_W);nut_alu(s,NUT_AC_EX,NUT_S);
+    nut_alu(s,NUT_A_FROM_C,NUT_S);t->scratch[0]=s->c;s->c=t->scratch[3];
+    nut_alu(s,NUT_AC_EX,NUT_M);nut_set_pt(s,11);
+    for(int i=0;i<3;i++)nut_alu(s,NUT_A_SL,NUT_WP);
+    nut_alu(s,NUT_AC_EX,NUT_M);t->scratch[3]=s->c;nut_alu(s,NUT_AC_EX,NUT_WP);
+    for(int i=0;i<3;i++)nut_alu(s,NUT_A_SR,NUT_WP);
+    nut_set_pt(s,12);
+}
+/* Original NUT ROM (user-supplied dump):
+ *   2268: 04E      C=0 W
+ *   2269: 270      SEL RAM
+ *   226A: 1F8      C=REG 7
+ *   226B: 03C      RCR 3
+ *   226C: 0A6      AC EX X
+ *   226D: 1BC      RCR 11
+ *   226E: 1E8      REG=C 7
+ *   226F: 130 004  LDI 004
+ *   2271: 0A3      JNC 2285
+ *   2285: 270      SEL RAM
+ *   2286: 038      C=DATA
+ *   2287: 0BE      AC EX S
+ *   2288: 35C      PT= 12
+ *   2289: 0EA      BC EX WP
+ *   228A: 2F0      DATA=C
+ *   228B: 3E0      RTN
+ */
+static void hyper_recall(trans_ctx *t){
+    nut_state *s=t->s;s->c=t->scratch[3];nut_rotate_c(s,3);
+    nut_alu(s,NUT_AC_EX,NUT_X);nut_rotate_c(s,11);t->scratch[3]=s->c;
+    s->c=t->scratch[0];nut_alu(s,NUT_AC_EX,NUT_S);nut_set_pt(s,12);
+    nut_alu(s,NUT_BC_EX,NUT_WP);t->scratch[0]=s->c;s->carry=false;
+}
+/* Original NUT ROM (user-supplied dump):
+ *   1053: 130 004  LDI 004
+ *   1055: 09C      PT= 5
+ *   1056: 073      JNC 1064
+ *   1057: 070      N=C
+ *   1058: 130 005  LDI 005
+ *   105A: 11C      PT= 8
+ *   105B: 04B      JNC 1064
+ *   1064: 270      SEL RAM
+ *   1065: 038      C=DATA
+ *   1066: 0EE      BC EX W
+ *   1067: 1D8      CM EX
+ *   1068: 1F8      C=REG 7
+ *   1069: 3D4      DEC PT
+ *   106A: 3CE      C SR W
+ *   106B: 214      ? PT= 2
+ *   106C: 3EB      JNC 1069
+ *   106D: 0FE      BC EX S
+ *   106E: 0AE      AC EX W
+ *   106F: 1D8      CM EX
+ *   1070: 30B      JNC 1051
+ */
+static void hyper_saved(trans_ctx *t,unsigned index){
+    nut_state *s=t->s;s->c=t->scratch[index];nut_alu(s,NUT_BC_EX,NUT_W);
+    nut_exchange(s,&s->c,&s->m,NUT_W);s->c=t->scratch[3];
+    for(unsigned i=0;i<3*(index+1);i++)nut_alu(s,NUT_C_SR,NUT_W);
+    nut_alu(s,NUT_BC_EX,NUT_S);nut_alu(s,NUT_AC_EX,NUT_W);
+    nut_exchange(s,&s->c,&s->m,NUT_W);nut_set_pt(s,12);s->carry=false;
+}
+/* Original NUT ROM (user-supplied dump):
+ *   10A1: 04E      C=0 W
+ *   10A2: 2BE      C=-C-1 S
+ *   10A3: 35C      PT= 12
+ *   10A4: 050      LC 1
+ *   10A5: 0E3      JNC 10C1
+ */
+static hp_md_status hyper_minus_one(trans_ctx *t){
+    nut_state *s=t->s;nut_alu(s,NUT_C_ZERO,NUT_W);
+    nut_alu(s,NUT_C_NEG_MINUS_ONE,NUT_S);nut_set_pt(s,12);nut_lc(s,1);
+    return hp_rom_add_prepared(s,0,0);
+}
 /* The constants are in the original LC order, not host binary floats. */
 /* Native C adapter/helper (no individual ROM entry). Load decimal constants in the original LC order; each caller specifies its own ROM address.
  */
@@ -266,9 +375,9 @@ static hp_md_status reciprocal(trans_ctx *t){
  * 117E: 06E      AB EX W
  * 117F: 1C1 03E  ?NC GOTO 0F70
  */
-static hp_md_status tiny_negative(trans_ctx *t){
+static hp_md_status tiny_correction(trans_ctx *t){
     nut_state *s=t->s;
-    AL(1170,C_NEG_MINUS_ONE,S);AL(1171,AB_EX,W);AL(1172,B_FROM_A,W);MC(1173);
+    AL(1171,AB_EX,W);AL(1172,B_FROM_A,W);MC(1173);
     for(;;){
         AL(1174,A_SR,W);AL(1175,A_NONZERO,W);BR(1176,nz);
         if(!nz){C_M(1177);AL(1178,A_FROM_C,W);J(1179);return HP_MD_OK;}
@@ -277,6 +386,10 @@ static hp_md_status tiny_negative(trans_ctx *t){
     }
     PT(117C,12);AL(117D,A_INC,P);AL(117E,AB_EX,W);J2(117F,1180);
     return SHARED(hp_rom_div_digits);
+}
+static hp_md_status tiny_negative(trans_ctx *t){
+    nut_state *s=t->s;AL(1170,C_NEG_MINUS_ONE,S);
+    return tiny_correction(t);
 }
 /* Residual correction: uses the same long-division kernel as DIV. */
 /* Residual correction: form scaled register quantities and reuse long division.
@@ -315,11 +428,14 @@ static hp_md_status residual(trans_ctx *t){
     AL(1221,C_NEG,W);CM(1222);AL(1223,C_INC,X);J2(1224,1225);
     return SHARED(hp_rom_div_from_0f6c);
 }
-/* Real exponent result sign and final rounding; complex mode is not exposed here.
+/* Real exponent result sign and final rounding; S4 enables the hyperbolic residual path.
  * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
  * --- 11C4-11C5 ---
  * 11C4: 04C      ? S=1 4
  * 11C5: 03B      JNC 11CC
+ *   11C6: 079 040  ?NC GOSUB 101E
+ *   11C8: 285 040  ?NC GOSUB 10A1
+ *   11CA: 1A1 088  ?NC GOSUB 2268
  * --- 11CC-11D1 ---
  * 11CC: 28C      ? S=1 7
  * 11CD: 01B      JNC 11D0
@@ -330,11 +446,11 @@ static hp_md_status residual(trans_ctx *t){
  * 0F19: 06E      AB EX W
  * 0F1A: 34B      JNC 0F03
  */
-static hp_md_status exp_round(trans_ctx *t,bool test_complex){
+static hp_md_status exp_round(trans_ctx *t,bool test_hyper){
     nut_state *s=t->s;
-    if(test_complex){
-        TESTFLAG(11C4,4);BR(11C5,complex);
-        if(complex)return HP_MD_INVALID; /* outside real-mode API */
+    if(test_hyper){
+        TESTFLAG(11C4,4);BR(11C5,hyper);
+        if(hyper){hyper_push(t);hp_md_status r=hyper_minus_one(t);if(r!=HP_MD_OK)return r;hyper_recall(t);}
     }
     TESTFLAG(11CC,7);BR(11CD,neg);
     if(neg){AL(11CE,C_NEG_MINUS_ONE,S);AL(11CF,A_FROM_C,S);}
@@ -384,8 +500,8 @@ static hp_md_status exp_tiny(trans_ctx *t){
     AL(11FE,AB_EX,W);AL(11FF,C_ZERO,M);AL(1200,C_ZERO,S);AL(1201,A_FROM_C,W);
     TESTFLAG(1202,8);BR2(1203,1204,neg);
     if(neg){hp_md_status r=tiny_negative(t);if(r!=HP_MD_OK)return r;}
-    TESTFLAG(1205,4);BR2(1206,1207,complex);
-    if(complex)return HP_MD_INVALID;
+    TESTFLAG(1205,4);BR2(1206,1207,hyper);
+    if(hyper)hyper_push(t);
     CALL(1208,1209,add_one);J(120A);
     return exp_round(t,false);
 }
@@ -432,8 +548,8 @@ static hp_md_status exp_tiny(trans_ctx *t){
  */
 static hp_md_status exp_reconstruct(trans_ctx *t){
     nut_state *s=t->s;
-    TESTFLAG(11DF,4);BR(11E0,complex);
-    if(complex){CALL(11E1,11E2,residual);AL(11E3,AC_EX,W);AL(11E4,AB_EX,W);}
+    TESTFLAG(11DF,4);BR(11E0,hyper);
+    if(hyper){CALL(11E1,11E2,residual);AL(11E3,AC_EX,W);AL(11E4,AB_EX,W);}
     PT(11E5,13);LC(11E6,6);PT(11E7,5);
     /* Multiply by each elementary factor using shift/add repetitions. */
     for(;;){
@@ -841,6 +957,18 @@ static hp_md_status ln_reduce_digits(trans_ctx *t){
  * 1341: 0EE      BC EX W
  * 1342: 0D3      JNC 135C
  */
+static hp_md_status ln_near_one_tail(trans_ctx *t){
+    nut_state *s=t->s;
+    PT(12FA,12);AL(12FB,C_ZERO,W);AL(12FC,AC_EX,X);
+    AL(12FD,A_FROM_C,W);AL(12FE,AB_EX,W);J(12FF);
+    for(;;){
+        AL(1306,C_INC,X);BR(1307,ready);
+        if(ready){J(1308);return ln_reduce_digits(t);}
+        TESTPT(1302,6);BR(1303,small);
+        if(small){AL(1341,BC_EX,W);J(1342);return ln_residual(t);}
+        DECPT(1304);AL(1305,C_INC,S);
+    }
+}
 static hp_md_status ln_zero_exponent(trans_ctx *t){
     nut_state *s=t->s;
     PT(12DA,12);AL(12DB,C_FROM_B,W);AL(12DC,C_DEC,P);
@@ -852,15 +980,7 @@ static hp_md_status ln_zero_exponent(trans_ctx *t){
         AL(12E3,C_DEC,X);AL(12E4,A_SL,W);J(12E5);
     }
     CM(12E6);SHCALL(12E7,12E8,hp_rom_div_digits);J(12E9);
-    PT(12FA,12);AL(12FB,C_ZERO,W);AL(12FC,AC_EX,X);
-    AL(12FD,A_FROM_C,W);AL(12FE,AB_EX,W);J(12FF);
-    for(;;){
-        AL(1306,C_INC,X);BR(1307,ready);
-        if(ready){J(1308);return ln_reduce_digits(t);}
-        TESTPT(1302,6);BR(1303,small);
-        if(small){AL(1341,BC_EX,W);J(1342);return ln_residual(t);}
-        DECPT(1304);AL(1305,C_INC,S);
-    }
+    return ln_near_one_tail(t);
 }
 /* Original domain-error transfer, represented here as a C error status.
  * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
@@ -931,7 +1051,7 @@ static hp_md_status ln_prepared(trans_ctx *t){
 static hp_md_status run(nut_state *s,hp_md_observer observer,void *context,bool log){
     hp_real_parts p;
     if(!s||!s->decimal||s->select_q||s->p>13||s->q>13||((s->a|s->b|s->m|s->n)&~NUT_MASK)||!hp_real_decode(s->c,&p))return HP_MD_INVALID;
-    trans_ctx t={s,observer,context,0,0};
+    trans_ctx t={s,observer,context,0,0,{0}};
     return log?ln_core(&t):exp_core(&t);
 }
 /* Native C adapter/helper (no individual ROM entry). Observer-capable EXP facade; numeric entry is exp_core.
@@ -1145,7 +1265,7 @@ static hp_md_status run_extended(nut_state *s,hp_md_observer observer,void *cont
     if(!s||!s->decimal||s->select_q||s->p>13||s->q>13||
        ((s->a|s->b|s->m|s->n)&~NUT_MASK)||!hp_real_decode(s->c,&p)||
        (!log&&s->n!=s->c))return HP_MD_INVALID;
-    trans_ctx t={s,observer,context,0,0};
+    trans_ctx t={s,observer,context,0,0,{0}};
     return log?log10_core(&t):exp10_core(&t);
 }
 /* Native C adapter/helper (no individual ROM entry). Observer-capable LOG10 facade.
@@ -1174,7 +1294,292 @@ hp_md_status hp_calc_exp10(nut_word x,hp_calc_flags *f,nut_word *out){return cal
 hp_md_status hp_calc_pow(nut_word y,nut_word x,hp_calc_flags *f,nut_word *out){
     if(!f||!out)return HP_MD_INVALID;
     nut_state s;nut_reset(&s);s.decimal=true;
-    trans_ctx t={&s,0,0,0,0};
+    trans_ctx t={&s,0,0,0,0,{0}};
     hp_md_status r=power_core(&t,y,x);
     return r==HP_MD_OK?hp_range_apply(s.c,f,out):r;
 }
+
+/* Hyperbolic paths use original 12ED ln(1+x) entry, not rounded LN(1+x).
+ * The two branches share the existing natural logarithm kernel. */
+/* Original NUT ROM (user-supplied dump):
+ *   12EA: 279 040  ?NC GOSUB 109E
+ *   12EC: 2AB      JNC 12C1
+ *   12ED: 144      S=0 6
+ *   12EE: 104      S=0 8
+ *   12EF: 03E      B=0 S
+ *   12F0: 0AE      AC EX W
+ *   12F1: 10E      A=C W
+ *   12F2: 226      C=C+1 X
+ *   12F3: 1E6      C=C+C X
+ *   12F4: 3B3      JNC 12EA
+ *   12F5: 35E      ? A<>0 S
+ *   12F6: 057      JC 1300
+ *   12F7: 0AE      AC EX W
+ *   12F8: 1C5 044  ?NC GOSUB 1171
+ *   12FA: 35C      PT= 12
+ *   12FB: 04E      C=0 W
+ *   12FC: 0A6      AC EX X
+ *   12FD: 10E      A=C W
+ *   12FE: 06E      AB EX W
+ *   12FF: 03B      JNC 1306
+ *   1300: 108      S=1 8
+ *   1301: 3CB      JNC 12FA
+ *   1302: 154      ? PT= 6
+ *   1303: 1F7      JC 1341
+ *   1304: 3D4      DEC PT
+ *   1305: 23E      C=C+1 S
+ *   1306: 226      C=C+1 X
+ *   1307: 3DB      JNC 1302
+ *   1308: 27B      JNC 12D7
+ */
+static hp_md_status hyper_ln1p(trans_ctx *t){
+    nut_state *s=t->s;
+    FLAG(12ED,6,0);FLAG(12EE,8,0);AL(12EF,B_ZERO,S);
+    AL(12F0,AC_EX,W);AL(12F1,A_FROM_C,W);
+    AL(12F2,C_INC,X);AL(12F3,C_DOUBLE,X);BR(12F4,small);
+    if(!small){CALL(12EA,12EB,add_one);J(12EC);return ln_prepared(t);}
+    AL(12F5,A_NONZERO,S);BR(12F6,negative);
+    if(negative){FLAG(1300,8,1);J(1301);}
+    else{AL(12F7,AC_EX,W);CALL(12F8,12F9,tiny_correction);}
+    return ln_near_one_tail(t);
+}
+/* Original NUT ROM (user-supplied dump):
+ *   0ECD: 04E      C=0 W
+ *   0ECE: 35C      PT= 12
+ *   0ECF: 266      C=C-1 X
+ *   0ED0: 150      LC 5
+ *   0ED1: 093      JNC 0EE3
+ */
+static hp_md_status hyper_half(trans_ctx *t){
+    nut_state *s=t->s;AL(0ECD,C_ZERO,W);PT(0ECE,12);
+    AL(0ECF,C_DEC,X);LC(0ED0,5);J(0ED1);
+    return SHARED(hp_rom_mul_prepared);
+}
+static hp_md_status hyper_sqrt(trans_ctx *t){
+    hp_sqrt_status r=hp_sqrt_prepared(t->s,0,0,0);
+    return r==HP_SQRT_OK?HP_MD_OK:r==HP_SQRT_DOMAIN?HP_MD_DOMAIN:HP_MD_INVALID;
+}
+static hp_md_status hyper_div_saved(trans_ctx *t,unsigned i){
+    hyper_saved(t,i);hp_md_status r=hp_rom_div_prepared(t->s,0,0);
+    return r==HP_MD_DIVZERO?HP_MD_DOMAIN:r;
+}
+static hp_md_status hyper_add_saved(trans_ctx *t,unsigned i){
+    hyper_saved(t,i);return hp_rom_add_from_10c3(t->s,0,0);
+}
+/* 0CBA–0CED: real direct hyperbolic functions. Non-cosh paths
+ * request the EXP residual correction with S4 and retain e^x and e^x-1.
+ * Restore input sign only for odd functions. */
+/* Original NUT ROM (user-supplied dump):
+ *   0CBA: 0C8      S=1 10
+ *   0CBB: 048      S=1 4
+ *   0CBC: 001 050  ?NC GOSUB 1400
+ *   0CBE: 04C      ? S=1 4
+ *   0CBF: 037      JC 0CC5
+ *   0CC0: 08C      ? S=1 5
+ *   0CC1: 033      JNC 0CC7
+ *   0CC2: 001 0A0  ?NC GOSUB 2800
+ *   0CC4: 0CB      JNC 0CDD
+ *   0CC5: 08C      ? S=1 5
+ *   0CC6: 360      ? C RTN
+ *   0CC7: 05E      C=0 S
+ *   0CC8: 205 044  ?NC GOSUB 1181
+ *   0CCA: 079 040  ?NC GOSUB 101E
+ *   0CCC: 04C      ? S=1 4
+ *   0CCD: 0B3      JNC 0CE3
+ *   0CCE: 1E1 04C  ?NC GOSUB 1378
+ *   0CD0: 2E1 040  ?NC GOSUB 10B8
+ *   0CD2: 0CC      ? S=1 10
+ *   0CD3: 067      JC 0CDF
+ *   0CD4: 335 038  ?NC GOSUB 0ECD
+ *   0CD6: 0AE      AC EX W
+ *   0CD7: 158      M=C
+ *   0CD8: 0B0      C=N
+ *   0CD9: 11E      A=C S
+ *   0CDA: 198      C=M
+ *   0CDB: 0BE      AC EX S
+ *   0CDC: 11E      A=C S
+ *   0CDD: 0AE      AC EX W
+ *   0CDE: 3E0      RTN
+ *   0CDF: 1A1 088  ?NC GOSUB 2268
+ *   0CE1: 079 040  ?NC GOSUB 101E
+ *   0CE3: 10D 03C  ?NC GOSUB 0F43
+ *   0CE5: 26D 040  ?NC GOSUB 109B
+ *   0CE7: 0CC      ? S=1 10
+ *   0CE8: 01F      JC 0CEB
+ *   0CE9: 335 03A  ?NC GOTO 0ECD
+ *   0CEB: 1E1 04C  ?NC GOSUB 1378
+ *   0CED: 34B      JNC 0CD6
+ */
+static hp_md_status hyper_direct(trans_ctx *t,unsigned op){
+    nut_state *s=t->s;
+    bool odd=op!=1,tan=op==2;
+    if(odd)t->flags|=1u<<4;
+    AL(0CC7,C_ZERO,S);CALL(0CC8,0CC9,exp_core);
+    hyper_push(t);
+    if(odd){
+        hp_md_status r=hyper_div_saved(t,1);if(r!=HP_MD_OK)return r;
+        r=hyper_add_saved(t,1);if(r!=HP_MD_OK)return r;
+        if(!tan)return hyper_half(t);
+        hyper_recall(t);hyper_push(t);
+    }
+    CALL(0CE3,0CE4,reciprocal);
+    hp_md_status r=hyper_add_saved(t,0);if(r!=HP_MD_OK)return r;
+    if(!tan)return hyper_half(t);
+    return hyper_div_saved(t,1);
+}
+/* Original NUT ROM (user-supplied dump):
+ *   2800: 00E      A=0 W
+ *   2801: 35C      PT= 12
+ *   2802: 162      A=A+1 P
+ *   2803: 3E0      RTN
+ */
+static hp_md_status hyper_one(trans_ctx *t){
+    nut_state *s=t->s;AL(2800,A_ZERO,W);PT(2801,12);AL(2802,A_INC,P);
+    return HP_MD_OK;
+}
+/* 0CFF–0D1D: 0.5*ln(1+2*|x|/(1-|x|)), including unit endpoints. */
+/* Original NUT ROM (user-supplied dump):
+ *   0CFF: 001 050  ?NC GOSUB 1400
+ *   0D01: 08C      ? S=1 5
+ *   0D02: 360      ? C RTN
+ *   0D03: 10E      A=C W
+ *   0D04: 35C      PT= 12
+ *   0D05: 1A2      A=A-1 P
+ *   0D06: 34A      ? A<>0 WP
+ *   0D07: 02F      JC 0D0C
+ *   0D08: 04E      C=0 W
+ *   0D09: 27A      C=C-1 M
+ *   0D0A: 236      C=C+1 XS
+ *   0D0B: 25B      JNC 0CD6
+ *   0D0C: 10E      A=C W
+ *   0D0D: 2FD 040  ?NC GOSUB 10BF
+ *   0D0F: 01E      A=0 S
+ *   0D10: 079 040  ?NC GOSUB 101E
+ *   0D12: 0B0      C=N
+ *   0D13: 05E      C=0 S
+ *   0D14: 001 0A0  ?NC GOSUB 2800
+ *   0D16: 2F9 040  ?NC GOSUB 10BE
+ *   0D18: 155 03C  ?NC GOSUB 0F55
+ *   0D1A: 3B5 048  ?NC GOSUB 12ED
+ *   0D1C: 351 032  ?NC GOTO 0CD4
+ */
+static hp_md_status hyper_atanh(trans_ctx *t){
+    nut_state *s=t->s;
+    AL(0D03,A_FROM_C,W);PT(0D04,12);AL(0D05,A_DEC,P);
+    AL(0D06,A_NONZERO,WP);BR(0D07,not_unit);
+    if(!not_unit){
+        AL(0D08,C_ZERO,W);AL(0D09,C_DEC,M);AL(0D0A,C_INC,XS);
+        return HP_MD_OK;
+    }
+    AL(0D0C,A_FROM_C,W);
+    hp_md_status r=hp_addsub_rom(s,false,0,0);if(r!=HP_MD_OK)return r;
+    AL(0D0F,A_ZERO,S);hyper_push(t);s->c=s->n;AL(0D13,C_ZERO,S);
+    CALL(0D14,0D15,hyper_one);r=hp_addsub_rom(s,true,0,0);
+    if(r!=HP_MD_OK)return r;
+    r=hyper_div_saved(t,0);if(r!=HP_MD_OK)return r;
+    CALL(0D1A,0D1B,hyper_ln1p);return hyper_half(t);
+}
+/* 0D1E–0D32: ln(1+|x|+x^2/(1+sqrt(1+x^2))), then restore sign. */
+/* Original NUT ROM (user-supplied dump):
+ *   0D1E: 001 050  ?NC GOSUB 1400
+ *   0D20: 08C      ? S=1 5
+ *   0D21: 360      ? C RTN
+ *   0D22: 2CD 038  ?NC GOSUB 0EB3
+ *   0D24: 079 040  ?NC GOSUB 101E
+ *   0D26: 031 088  ?NC GOSUB 220C
+ *   0D28: 279 040  ?NC GOSUB 109E
+ *   0D2A: 155 03C  ?NC GOSUB 0F55
+ *   0D2C: 0B0      C=N
+ *   0D2D: 05E      C=0 S
+ *   0D2E: 305 040  ?NC GOSUB 10C1
+ *   0D30: 3B5 048  ?NC GOSUB 12ED
+ *   0D32: 2CB      JNC 0D0B
+ */
+static hp_md_status hyper_asinh(trans_ctx *t){
+    nut_state *s=t->s;
+    AL(0EB3,A_FROM_C,W);
+    hp_md_status r=hp_mul_rom(s,0,0);if(r!=HP_MD_OK)return r;
+    hyper_push(t);CALL(220C,220D,add_one);CALL(220E,220F,hyper_sqrt);
+    CALL(0D28,0D29,add_one);r=hyper_div_saved(t,0);if(r!=HP_MD_OK)return r;
+    s->c=s->n;AL(0D2D,C_ZERO,S);SHCALL(0D2E,0D2F,hp_rom_add_prepared);
+    return hyper_ln1p(t);
+}
+/* 0CEE–0CFE: ln(1+(x-1)+sqrt((x-1)*(x+1))). */
+/* Original NUT ROM (user-supplied dump):
+ *   0CEE: 001 0A0  ?NC GOSUB 2800
+ *   0CF0: 2F5 040  ?NC GOSUB 10BD
+ *   0CF2: 079 040  ?NC GOSUB 101E
+ *   0CF4: 0B0      C=N
+ *   0CF5: 001 0A0  ?NC GOSUB 2800
+ *   0CF7: 311 038  ?NC GOSUB 0EC4
+ *   0CF9: 299 03C  ?NC GOSUB 0FA6
+ *   0CFB: 26D 040  ?NC GOSUB 109B
+ *   0CFD: 3B5 04A  ?NC GOTO 12ED
+ *   0EC4: 2FD 040  ?NC GOSUB 10BF
+ *   0EC6: 023      JNC 0ECA
+ *   0EC7: 10E      A=C W
+ *   0EC8: 2BE      C=-C-1 S
+ *   0EC9: 0C7      JC 0EE1
+ *   0ECA: 14D 040  ?NC GOSUB 1053
+ *   0ECC: 0CB      JNC 0EE5
+ */
+static hp_md_status hyper_acosh(trans_ctx *t){
+    nut_state *s=t->s;CALL(0CEE,0CEF,hyper_one);AL(10BD,AC_EX,W);
+    hp_md_status r=hp_addsub_rom(s,true,0,0);if(r!=HP_MD_OK)return r;
+    hyper_push(t);s->c=s->n;CALL(0CF5,0CF6,hyper_one);
+    r=hp_addsub_rom(s,false,0,0);if(r!=HP_MD_OK)return r;
+    hyper_saved(t,0);r=hp_rom_mul_extended(s,0,0);if(r!=HP_MD_OK)return r;
+    CALL(0CF9,0CFA,hyper_sqrt);
+    r=hyper_add_saved(t,0);if(r!=HP_MD_OK)return r;
+    return hyper_ln1p(t);
+}
+/* 1400–140B: zero and magnitude < 1E-7 shortcut; restore N.
+ * Public adapter replaces calculator key/RAM dispatch and real-mode check. */
+/* Original NUT ROM (user-supplied dump):
+ *   1400: 2EE      ? C<>0 W
+ *   1401: 04B      JNC 140A
+ *   1402: 2F6      ? C<>0 XS
+ *   1403: 043      JNC 140B
+ *   1404: 0A6      AC EX X
+ *   1405: 130 007  LDI 007
+ *   1407: 286      C=-C X
+ *   1408: 306      ? A<C X
+ *   1409: 013      JNC 140B
+ *   140A: 088      S=1 5
+ *   140B: 0D9 0A2  ?NC GOTO 2836
+ *   0CD6: 0AE      AC EX W
+ *   0CD7: 158      M=C
+ *   0CD8: 0B0      C=N
+ *   0CD9: 11E      A=C S
+ *   0CDA: 198      C=M
+ *   0CDB: 0BE      AC EX S
+ *   0CDC: 11E      A=C S
+ *   0CDD: 0AE      AC EX W
+ *   0CDE: 3E0      RTN
+ */
+static hp_md_status hyper_calculate(nut_word x,hp_calc_flags *f,nut_word *out,unsigned op){
+    hp_real_parts p;if(!f||!out||!hp_real_decode(x,&p))return HP_MD_INVALID;
+    nut_state s;nut_reset(&s);s.decimal=true;s.p=12;s.c=x;s.n=x;
+    const bool tiny=!p.mantissa||p.exponent < -7;
+    if((op==1&&tiny))return hp_range_apply(UINT64_C(0x01000000000000),f,out);
+    if(op!=1&&op!=4&&tiny)return hp_range_apply(x,f,out);
+    trans_ctx t={&s,0,0,0,0,{0}};
+    hp_md_status r;
+    /* Intentionally do not pre-reject mathematical domain errors: the
+     * reference sometimes returns zero for large negative ACOSH inputs
+     * after decimal cancellation. Preserve the observed ROM behavior. */
+    if(op<3)r=hyper_direct(&t,op);
+    else if(op==3)r=hyper_asinh(&t);
+    else if(op==4)r=hyper_acosh(&t);
+    else r=hyper_atanh(&t);
+    if(r==HP_MD_DIVZERO)r=HP_MD_DOMAIN;
+    if(r!=HP_MD_OK)return r;
+    if(op!=1&&op!=4){nut_copy(&s,&s.c,x,NUT_S);}
+    return hp_range_apply(s.c,f,out);
+}
+hp_md_status hp_calc_sinh(nut_word x,hp_calc_flags *f,nut_word *o){return hyper_calculate(x,f,o,0);}
+hp_md_status hp_calc_cosh(nut_word x,hp_calc_flags *f,nut_word *o){return hyper_calculate(x,f,o,1);}
+hp_md_status hp_calc_tanh(nut_word x,hp_calc_flags *f,nut_word *o){return hyper_calculate(x,f,o,2);}
+hp_md_status hp_calc_asinh(nut_word x,hp_calc_flags *f,nut_word *o){return hyper_calculate(x,f,o,3);}
+hp_md_status hp_calc_acosh(nut_word x,hp_calc_flags *f,nut_word *o){return hyper_calculate(x,f,o,4);}
+hp_md_status hp_calc_atanh(nut_word x,hp_calc_flags *f,nut_word *o){return hyper_calculate(x,f,o,5);}

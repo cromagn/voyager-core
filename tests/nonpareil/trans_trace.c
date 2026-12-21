@@ -1,4 +1,4 @@
-/* Tracer variant: E sends g shift instead of ENTER; ROM untouched. */
+/* Tracer keyboard mapping: E=g, F=f, H=GTO/HYP, e=EEX; ROM untouched. */
 /* Headless trace harness for Nonpareil. Compile against its NUT and Voyager sources.
  * No original HP firmware is embedded. */
 #include <stdio.h>
@@ -102,7 +102,7 @@ int main(int argc,char**argv){
   run(&s,n,100000,false);snapshot(&s,n);
   if(!n->display_enable){key(&s,n,0x18,false);key(&s,n,0x81,false);}
   const int keys[]={0xc5,0xc4,0x74,0x34,0xc7,0x77,0x37,0xc2,0x72,0x32};
-  for(char*p=argv[3];*p;p++){int k=*p>='0'&&*p<='9'?keys[*p-'0']:*p=='.'?0x75:*p=='-'?0x82:*p=='E'?0x78:*p=='e'?0x87:0;if(k)key(&s,n,k,false);}
+  for(char*p=argv[3];*p;p++){int k=*p>='0'&&*p<='9'?keys[*p-'0']:*p=='.'?0x75:*p=='-'?0x82:*p=='E'?0x78:*p=='F'?0x38:*p=='H'?0x30:*p=='e'?0x87:0;if(k)key(&s,n,k,false);}
   puts("cycle,pc,fetch,opcode,state,carry,decimal,ram,p,q,A,B,C,M,N,stk0,stk1,stk2,stk3,next_pc,next_carry,next_C");
   key(&s,n,argc>4?strtol(argv[4],NULL,16):0x13,true);
 }

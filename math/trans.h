@@ -16,4 +16,10 @@ hp_md_status hp_exp10_rom(nut_state *s,hp_md_observer observer,void *context);
 hp_md_status hp_calc_log10(nut_word x,hp_calc_flags *flags,nut_word *out);
 hp_md_status hp_calc_exp10(nut_word x,hp_calc_flags *flags,nut_word *out);
 hp_md_status hp_calc_pow(nut_word y,nut_word x,hp_calc_flags *flags,nut_word *out);
+hp_md_status hp_calc_sinh(nut_word x,hp_calc_flags *f,nut_word *o);
+hp_md_status hp_calc_cosh(nut_word x,hp_calc_flags *f,nut_word *o);
+hp_md_status hp_calc_tanh(nut_word x,hp_calc_flags *f,nut_word *o);
+hp_md_status hp_calc_asinh(nut_word x,hp_calc_flags *f,nut_word *o);
+hp_md_status hp_calc_acosh(nut_word x,hp_calc_flags *f,nut_word *o);
+hp_md_status hp_calc_atanh(nut_word x,hp_calc_flags *f,nut_word *o);
 #endif
