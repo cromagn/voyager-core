@@ -1,40 +1,73 @@
-# HP Core 0.1 — NUT Arithmetic Core
+# HP Core 0.2 — Real numeric format and complete SQRT routine
 
-Independent native C99 arithmetic library, based on the documented architecture
-and on our prior reverse engineering of the user's HP-15C ROM dump. This is
-not an instruction-fetch emulator and is not full calculator firmware.
+Independent native C99 arithmetic library for the HP Voyager project.
+Based on documentation, the user's supplied HP-15C ROM disassembly,
+captured original firmware execution traces, and historical HP mathematics.
+Not an instruction-fetch emulator and not full calculator firmware.
 
-## Design
+## Design (retained from v0.1)
 
-- Five logical 56-bit registers A/B/C/M/N, packed in uint64_t.
-- P/Q digit pointers with active pointer selection and modulo-14 movement.
-- Eight arithmetic fields P, X, WP, W, PQ, XS, M, S. PQ extends from P to
-  nibble 13 when P > Q. Nibble 0 is least-significant.
-- BCD (radix 10) and hexadecimal (radix 16), field-local carry/borrow,
-  field copy/exchange, shifts, comparisons, literal loading.
-- Digits outside the active destination field are unchanged; carry in these
-  API functions models the specified operation rather than a CPU cycle.
-- Arithmetic in decimal mode currently requires valid decimal digits in
-  the selected operands. Mixed/noncanonical BCD behavior is not modeled.
-- The API permits any register operands; it intentionally does not enforce
-  every machine-instruction operand restriction. Callers manage CPU state.
+Five logical 56-bit registers A/B/C/M/N, packed in uint64_t; P/Q digit pointers;
+eight fields P, X, WP, W, PQ, XS, M, S. PQ extends from P to nibble 13 when
+P > Q. Nibble 0 is least-significant. BCD and hexadecimal arithmetic, field-local
+carry/borrow, copy/exchange, shifts, comparisons and literal loading.
+Outside-field digits are preserved. Decimal operations require canonical
+BCD digits in their selected operands. Mixed/noncanonical BCD behavior is not
+modeled. The generic API does not enforce each native instruction's operand
+restrictions. No implicit global CPU cycle is modeled.
 
-## Square root
+## Numeric format (new)
 
-math/sqrt.c ports the digit loop from 0FCB–0FD4 (initial entry at 0FD3 and
-exit at 0FAF) as ordinary structured C with packed BCD primitives. Optional
-observer exposes states at corresponding ROM addresses only for validation.
-No instruction dispatch or program counter is necessary for calculation.
+math/real.h exposes hp_real_encode and hp_real_decode. A word represents:
+sign (nibble 13: 0 positive, 9 negative), 10-digit normalized mantissa
+(nibbles 12..3), exponent (nibbles 2..0, ten's complement). Exponent range
+-99..99, zero is canonical 00000000000000. For example:
+02000000000998 represents 2*10^-2; 92000000000000 represents -2.
+The API uses a binary integer only for transport and format validation,
+not for evaluating the square root.
 
-hp_sqrt_normalized accepts a packed ten-digit mantissa m and exponent parity
-e in {0,1}; x = m * 10^(e-9), x in [1,100).
-Raw output is a packed 13-digit integer scaled by 10^12, rounded output
-is a packed ten-digit integer scaled by 10^9. The initial scaling by 5,
-shifts, digit extraction and rounding are performed in BCD.
-The wrapper replicates the normalized calculation, not yet the full ROM
-entry and finalizer, sign handling, exponent processing, or error behavior.
-Stack X/Y/Z/T and LAST X will be part of the future RPN engine, not included
-in this release. No claim is made of exhaustive ROM equivalence.
+## Complete real SQRT (new)
+
+math/sqrt.c uses structured C and BCD operations at all stages of the numeric
+routine, from entry 0FA3 to normal return (0F10 or 0F13); negative arguments
+exit at entry to the ROM's error routine 1385. No libm, no floating point.
+The previous normalized function and digit-loop API remain available.
+
+- hp_sqrt_real(word, &result): pure packed HP-real interface; returns
+  HP_SQRT_OK, HP_SQRT_DOMAIN (corresponds to HP Error 0), or
+  HP_SQRT_INVALID. The caller implements the displayed error.
+  Output is not modified on failure.
+- hp_sqrt_rom(&state, observer, context, return_pc): lower level routine
+  operating on logical NUT state with C=input, decimal mode, P selected,
+  canonical input. Observer yields original address and current register
+  snapshot; return_pc is an observer label, not a native stack address.
+
+### Address-to-algorithm mapping
+
+| ROM address | Role |
+|-------------|------|
+| 0FA3–0FAF | Separate mantissa/exponent, reject negative, detect zero |
+| 0FB1–0FBF | Scale mantissa by 5; calculate 5 times exponent in a rearranged decimal representation; complement path handles negative exponent |
+| 0FC0–0FCA | Use parity; shift appropriate mantissa and exponent fields; build trial seed 5 |
+| 0FCB–0FD4 | Trial subtraction, increment, undo borrow, shift, repeat |
+| 0F04–0F15 | Round using doubling of three guard digits, restore exponent/sign, canonicalize zero |
+
+Mathematical provenance: William E. Egbert, "Personal Calculator Algorithms I:
+Square Roots", HP Journal, May 1977, p. 22 onward:
+https://hparchive.com/Journals/HPJ-1977-05.pdf#page=22
+The article derives a digitwise update from the difference between squares:
+for previous approximation a and next digit b at decade j, the incremental
+square is 2*a*b*10^j + (b*10^j)^2. The next digit is chosen so that the
+remainder stays nonnegative. The firmware avoids multiplication in the digit
+loop by sequential subtraction of incremented trial quantities. The HP
+calculator newsletter (June 2008, p. 9) also explains the half-square identity
+sum(k-1/2, k=1..n)=n^2/2:
+https://h20331.www2.hp.com/Hpsub/downloads/HP_0608_Calc_eNL_Final.pdf#page=9
+The mathematical principle matches the loop observed in the HP-15C dump.
+The paper predates the 15C; the precise register handling, exponent and
+rounding paths are reconstructed from the later ROM, not attributed to
+the paper. The overflow-after-rounding path 0F0A–0F0C exists in the disassembly
+and is implemented but not exercised by our canonical input tests.
 
 ## Build and test
 
@@ -42,28 +75,27 @@ On Linux with a C99 compiler, make, Python 3 (standard library only):
 
     make test
 
-For the embedded project, compile nut/nut.c and math/sqrt.c with the target
-compiler. They require no libm or dynamic allocation. The validation harness
-currently uses a Linux shared library and Python ctypes.
+Embedded compilation uses nut/nut.c, math/real.c and math/sqrt.c.
+No libm, heap allocation, or emulator required by the library.
+The test harness uses Linux shared library/Python ctypes.
 
-Validation:
-1. Exhaustive pointer combinations for all eight field selections.
-2. Independent integer arithmetic oracle (radix 10/16) for randomized
-   field operations, including preservation, shifts and flags.
-3. Independent exact integer sqrt / midpoint oracle for normalized input.
-4. Captured original firmware traces from the previous HP-15C analysis
-   (Nonpareil headless emulator, user's ROM). Compare EVERY observed state
-   of A/B/C/M/N/P/Q, decimal flag and carry and corresponding source address
-   throughout the digit loop, including branch states. No active pointer
-   selector was recorded in the older traces; P selection is assumed for
-   this routine, consistent with the observed pointer changes.
-   These are emulator observations, not measurements on original hardware.
-   Negative and zero cases do not enter the loop and are not compared.
+- v0.1 tests repeated unchanged: fields, LC/pointers, randomized arithmetic,
+  packed input, exact normalized sqrt, 9 digit-loop traces.
+- v0.2 full real sqrt: 31,592 positive inputs across all 199 exponents;
+  exact integer midpoint oracle for correctly rounded 10-digit result;
+  398 negatives, zero, five invalid encodings.
+- Full numeric route 0FA3–return or 1385: 11 captured input cases, 2,485 states.
+  A/B/C/M/N/P/Q, decimal mode, carry and address match every available
+  snapshot. Traces come from Nonpareil, not physical hardware. Selector was
+  not recorded in the older traces; P selection is assumed, consistent
+  with observed pointer changes. Original caller return address was 0096.
+  No exhaustive claim about original ROM is made.
 
-reference/sqrt_traces.zip contains the captured CSV files, not a full ROM.
+reference/sqrt_traces.zip contains earlier captured CSVs (not a ROM).
 reference/hp15c_sqrt.asm contains our previous annotated routine.
-tests/results.txt records the run. Sources and trace data are from this
-project, no external emulator source is bundled.
+tests/results.txt records the run. The original error handler after 1385,
+complex-mode SQRT, the RPN stack, matrix operations and display are out of
+scope. No performance work was attempted in v0.2.
 
 ## Architecture references
 
@@ -73,7 +105,5 @@ project, no external emulator source is bundled.
 - ProtoSYSTEM Owner's Manual, class 2 fields:
   https://literature.hpcalc.org/community/hp41-protosystem.pdf#page=15
 
-The mathematical core is currently based on the disassembly and dynamic
-traces, not yet independently matched to a historical algorithm paper.
-Future work: verify full SQRT entry/finalization and then reconstruct
-multiply/divide and transcendental routines from documentation and ROM.
+Next: reconstruct multiplication and division from original ROM and
+historical literature, preserving decimal precision and rounding.

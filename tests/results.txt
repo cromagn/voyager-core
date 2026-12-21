@@ -1,4 +1,4 @@
-cc -O2 -std=c99 -Wall -Wextra -Werror -fPIC -shared nut/nut.c math/sqrt.c -o libhpcore.so
+cc -O2 -std=c99 -Wall -Wextra -Werror -fPIC -shared nut/nut.c math/sqrt.c math/real.c -o libhpcore.so
 python3 tests/test_core.py
 Fields: 3136 pointer/field combinations, PASS; LC/pointer: 1176 cases, PASS
 Arithmetic / shift / copy / exchange / tests: 100000 randomized scenarios x 10 checks, PASS
@@ -14,3 +14,18 @@ sqrt4.csv: 123 snapshots match
 sqrt9.csv: 126 snapshots match
 sqrt99.csv: 336 snapshots match
 ROM trace comparison: 9 inputs, 2040 snapshots, zero mismatches
+python3 tests/test_real.py
+sqrt0.02.csv: 292 snapshots, final C=01414213562999, status=0
+sqrt0.25.csv: 180 snapshots, final C=05000000000999, status=0
+sqrt0.csv: 25 snapshots, final C=00000000000000, status=0
+sqrt10.csv: 326 snapshots, final C=03162277660000, status=0
+sqrt12345.csv: 270 snapshots, final C=01111080555002, status=0
+sqrt2-.csv: 9 snapshots, final C=02FFFFFFFFF3A3, status=1
+sqrt2.csv: 288 snapshots, final C=01414213562000, status=0
+sqrt20.csv: 376 snapshots, final C=04472135955000, status=0
+sqrt4.csv: 168 snapshots, final C=02000000000000, status=0
+sqrt9.csv: 171 snapshots, final C=03000000000000, status=0
+sqrt99.csv: 380 snapshots, final C=09949874371000, status=0
+Full routine trace: 11 inputs, 2485 snapshots, zero mismatches
+Complete SQRT: 31592 valid positive cases, all 199 exponents; rounded up 15520, down/exact 16072, PASS
+Domain/error interface: 398 negative inputs, zero, 5 invalid encodings, PASS
