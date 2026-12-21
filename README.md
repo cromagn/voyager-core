@@ -1,6 +1,6 @@
-# HP Core 0.10 — native BCD real arithmetic
+# HP Core 0.13 — native BCD real arithmetic
 
-**Release 0.10:** standalone integration of LOG, 10^x and y^x with ROM-derived extended precision. Run `make test` from this directory.
+**Release 0.13:** ROM assembly annotations for all existing real arithmetic kernels; no executable changes. Run `make test` from this directory.
 Independent native C99 arithmetic library for the HP Voyager project.
 Based on documentation, the user's supplied HP-15C ROM disassembly,
 captured original firmware execution traces, and historical HP mathematics.
@@ -428,3 +428,18 @@ random mantissas and sticky flags). These are compatibility tests, not
 new independent Nonpareil runs nor exhaustive correctness proofs.
 Run make test. Optional version comparison:
     python3 tests/test_trig_compat.py /path/to/v0.11/libhpcore.so
+
+## v0.13 — ROM commentary across the entire real arithmetic core
+
+Extends the v0.12 trig documentation convention to all existing mathematical
+kernels, including their common decimal primitives. Each ROM-related stage
+contains an assembly excerpt decoded directly from the user-supplied dump,
+with addresses, opcode words and mnemonic. Two-word instructions are
+displayed on one line. Native API adapters are explicitly identified; ISA
+examples are not claimed as original callable subroutines. See
+reference/rom-comments/README.md for the source map and verification.
+
+Executable source is unchanged relative to v0.12. All nine default
+regression scripts passed, replaying retained Nonpareil references and
+independent numeric tests. Release builds with assertions disabled
+(-DNDEBUG) are byte-identical.

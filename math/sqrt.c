@@ -1,5 +1,21 @@
 #include "sqrt.h"
 
+/* Digit-by-digit square root: subtract successive trial terms, restore the excess, shift the remainder and move the digit pointer. The C loop enters at 0FD3 and ends via 0FAF.
+ * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+ * --- 0FCB-0FD4 ---
+ * 0FCB: 222      C=C+1 P
+ * 0FCC: 1CE      A=A-C W
+ * 0FCD: 3F3      JNC 0FCB
+ * 0FCE: 14E      A=A+C W
+ * 0FCF: 3EE      A SL W
+ * 0FD0: 394      ? PT= 0
+ * 0FD1: 2F7      JC 0FAF
+ * 0FD2: 3D4      DEC PT
+ * 0FD3: 3CA      C SR WP
+ * 0FD4: 3C3      JNC 0FCC
+ * --- 0FAF-0FB0 ---
+ * 0FAF: 011 03E  ?NC GOTO 0F04
+ */
 bool hp_sqrt_digits(nut_state *s,hp_sqrt_observer observer,void *context){
     if(!s||!s->decimal||s->select_q||s->p!=12||
        s->c!=UINT64_C(0x05000000000000)||!nut_is_bcd(s->a)||
@@ -25,6 +41,25 @@ bool hp_sqrt_digits(nut_state *s,hp_sqrt_observer observer,void *context){
     }
 #undef OBS
 }
+/* Native C adapter/helper (no individual ROM entry). Convenience interface: form 5 times mantissa, call original digit loop, then round at ten digits. Reference preparation/rounding below; this helper is not a full ROM entry.
+ * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+ * --- 0FB2-0FB4 ---
+ * 0FB2: 1EE      C=C+C W
+ * 0FB3: 1EE      C=C+C W
+ * 0FB4: 20E      C=A+C W
+ * --- 0FC7-0FCA ---
+ * 0FC7: 2DC      PT= 13
+ * 0FC8: 150      LC 5
+ * 0FC9: 3CE      C SR W
+ * 0FCA: 04B      JNC 0FD3
+ * --- 0F04-0F09 ---
+ * 0F04: 35C      PT= 12
+ * 0F05: 10E      A=C W
+ * 0F06: 1E6      C=C+C X
+ * 0F07: 06B      JNC 0F14
+ * 0F08: 23A      C=C+1 M
+ * 0F09: 05B      JNC 0F14
+ */
 bool hp_sqrt_normalized(nut_word m,unsigned parity,nut_word *result,nut_word *raw){
     if(!result||parity>1||!nut_is_bcd(m)||m<UINT64_C(0x1000000000)||m>UINT64_C(0x9999999999))return false;
     nut_state s;nut_reset(&s);s.decimal=true;
@@ -46,6 +81,13 @@ bool hp_sqrt_normalized(nut_word m,unsigned parity,nut_word *result,nut_word *ra
     *result=s.c>>12;return true;
 }
 
+/* SQRT entry: separate mantissa from sign and exponent.
+ * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+ * --- 0FA3-0FA5 ---
+ * 0FA3: 02E      B=0 W
+ * 0FA4: 0FA      BC EX M
+ * 0FA5: 0AE      AC EX W
+ */
 hp_sqrt_status hp_sqrt_rom(nut_state *s,hp_sqrt_observer observer,void *context,unsigned return_pc){
     hp_real_parts parts;
     if(!s||!s->decimal||s->select_q||s->p>13||s->q>13||!hp_real_decode(s->c,&parts))
@@ -58,6 +100,19 @@ hp_sqrt_status hp_sqrt_rom(nut_state *s,hp_sqrt_observer observer,void *context,
 #undef OBS
     return hp_sqrt_prepared(s,observer,context,return_pc);
 }
+/* Check negative input, return domain status rather than executing calculator error handler at 1385. Zero shortcut.
+ * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+ * --- 0FA6-0FB0 ---
+ * 0FA6: 17E      A=A+1 S
+ * 0FA7: 023      JNC 0FAB
+ * 0FA8: 39C      PT= 0
+ * 0FA9: 215 04E  ?NC GOTO 1385
+ * 0FAB: 01E      A=0 S
+ * 0FAC: 03E      B=0 S
+ * 0FAD: 0CE      C=B W
+ * 0FAE: 2EE      ? C<>0 W
+ * 0FAF: 011 03E  ?NC GOTO 0F04
+ */
 hp_sqrt_status hp_sqrt_prepared(nut_state *s,hp_sqrt_observer observer,void *context,unsigned return_pc){
 #define OBS(pc) do{if(observer)observer(0x##pc,s,context);}while(0)
     OBS(0FA6);nut_add(s,&s->a,s->a,0,NUT_S,true);
@@ -75,6 +130,36 @@ hp_sqrt_status hp_sqrt_prepared(nut_state *s,hp_sqrt_observer observer,void *con
     OBS(0FAF);bool nonzero=s->carry;
     OBS(0FB0);s->carry=false;
     if(nonzero){
+        /* Scale by five, calculate half exponent and handle parity, establish trial term.
+         * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+         * --- 0FB1-0FCA ---
+         * 0FB1: 06E      AB EX W
+         * 0FB2: 1EE      C=C+C W
+         * 0FB3: 1EE      C=C+C W
+         * 0FB4: 20E      C=A+C W
+         * 0FB5: 0EE      BC EX W
+         * 0FB6: 05A      C=0 M
+         * 0FB7: 10E      A=C W
+         * 0FB8: 1E6      C=C+C X
+         * 0FB9: 02B      JNC 0FBE
+         * 0FBA: 0AE      AC EX W
+         * 0FBB: 2BA      C=-C-1 M
+         * 0FBC: 10E      A=C W
+         * 0FBD: 1EE      C=C+C W
+         * 0FBE: 1EE      C=C+C W
+         * 0FBF: 14E      A=A+C W
+         * 0FC0: 39C      PT= 0
+         * 0FC1: 342      ? A<>0 P
+         * 0FC2: 017      JC 0FC4
+         * 0FC3: 3AE      B SR W
+         * 0FC4: 38E      A SR W
+         * 0FC5: 04E      C=0 W
+         * 0FC6: 06E      AB EX W
+         * 0FC7: 2DC      PT= 13
+         * 0FC8: 150      LC 5
+         * 0FC9: 3CE      C SR W
+         * 0FCA: 04B      JNC 0FD3
+         */
         /* Scale mantissa by 5; exponent halving via 2 and 4 additions. */
         OBS(0FB1);nut_exchange(s,&s->a,&s->b,NUT_W);
         OBS(0FB2);nut_add(s,&s->c,s->c,s->c,NUT_W,false);
@@ -108,6 +193,28 @@ hp_sqrt_status hp_sqrt_prepared(nut_state *s,hp_sqrt_observer observer,void *con
         if(!hp_sqrt_digits(s,observer,context))return HP_SQRT_INVALID;
         OBS(0FB0);s->carry=false;
     }
+    /* Shared final rounding: check guard digits, restore sign/exponent and canonicalize zero.
+     * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+     * --- 0F04-0F15 ---
+     * 0F04: 35C      PT= 12
+     * 0F05: 10E      A=C W
+     * 0F06: 1E6      C=C+C X
+     * 0F07: 06B      JNC 0F14
+     * 0F08: 23A      C=C+1 M
+     * 0F09: 05B      JNC 0F14
+     * 0F0A: 0C6      C=B X
+     * 0F0B: 226      C=C+1 X
+     * 0F0C: 222      C=C+1 P
+     * 0F0D: 0DE      C=B S
+     * 0F0E: 06E      AB EX W
+     * 0F0F: 2FA      ? C<>0 M
+     * 0F10: 360      ? C RTN
+     * 0F11: 04E      C=0 W
+     * 0F12: 01E      A=0 S
+     * 0F13: 3E0      RTN
+     * 0F14: 0C6      C=B X
+     * 0F15: 3C3      JNC 0F0D
+     */
     /* Full ROM rounding and exponent/sign reconstruction. */
     OBS(0F04);nut_set_pt(s,12);
     OBS(0F05);nut_copy(s,&s->a,s->c,NUT_W);
@@ -140,6 +247,8 @@ hp_sqrt_status hp_sqrt_prepared(nut_state *s,hp_sqrt_observer observer,void *con
 #undef OBS
     return HP_SQRT_OK;
 }
+/* Native C adapter/helper (no individual ROM entry). Initialize decimal register state and return packed result or error.
+ */
 hp_sqrt_status hp_sqrt_real(nut_word x,nut_word *out){
     if(!out)return HP_SQRT_INVALID;
     nut_state s;nut_reset(&s);s.decimal=true;s.c=x;

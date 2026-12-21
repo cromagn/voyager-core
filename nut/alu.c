@@ -1,12 +1,23 @@
 /* Native ALU semantics, independent of instruction fetching and CPU timing. */
 #include "nut.h"
 
+/* Native C adapter/helper (no individual ROM entry). Validate all packed register bounds and pointers.
+ */
 static bool valid_state(const nut_state *s)
 {
     return s && s->p < 14 && s->q < 14 &&
            !((s->a | s->b | s->c | s->m | s->n) & ~NUT_MASK);
 }
 
+/* NUT arithmetic instruction family: word = (operation << 5) | (field << 2) | 2. Operation enum order follows ISA. Field selection and carry are delegated to native primitives. Examples only, not a single ROM routine.
+ * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+ * --- 0FCB-0FCC ---
+ * 0FCB: 222      C=C+1 P
+ * 0FCC: 1CE      A=A-C W
+ * --- 0FCE-0FCF ---
+ * 0FCE: 14E      A=A+C W
+ * 0FCF: 3EE      A SL W
+ */
 bool nut_alu(nut_state *s, nut_op op, nut_field f)
 {
     if (!valid_state(s) || (unsigned)op > 31 || (unsigned)f > 7)
@@ -50,8 +61,23 @@ bool nut_alu(nut_state *s, nut_op op, nut_field f)
     return true;
 }
 
+/* ISA primitive 3B0: C=C&A, bitwise over the 56-bit word. Example.
+ * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+ * --- 09F8 ---
+ * 09F8: 3B0      C=C&A
+ */
 void nut_and(nut_state *s) { s->c = (s->c & s->a) & NUT_MASK; s->carry = false; }
+/* ISA primitive 370: C=C|A, bitwise over the 56-bit word. Example.
+ * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+ * --- 1688 ---
+ * 1688: 370      C=C|A
+ */
 void nut_or(nut_state *s) { s->c = (s->c | s->a) & NUT_MASK; s->carry = false; }
+/* ISA RCR family: rotate packed C right by a number of nibbles; original instruction example.
+ * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+ * --- 11F6 ---
+ * 11F6: 03C      RCR 3
+ */
 void nut_rotate_c(nut_state *s,unsigned digits)
 {
     unsigned bits = (digits % 14) * 4;
@@ -59,12 +85,21 @@ void nut_rotate_c(nut_state *s,unsigned digits)
     s->c = bits ? ((c >> bits) | (c << (56-bits))) & NUT_MASK : c;
     s->carry = false;
 }
+/* ISA SET DEC / SET HEX change arithmetic radix, not representation. Examples.
+ * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+ * --- 115C ---
+ * 115C: 2A0      SET DEC
+ * --- 07D2 ---
+ * 07D2: 260      SET HEX
+ */
 void nut_set_decimal(nut_state *s,bool decimal)
 {
     s->decimal = decimal;
     s->carry = false;
 }
 
+/* ISA compatibility interface: decode the 10-bit ALU opcode and selected fixed instructions. Native mathematical functions do not need instruction fetch.
+ */
 bool nut_alu_opcode(nut_state *s,unsigned opcode)
 {
     if (!valid_state(s) || opcode > 0x3ff) return false;
@@ -85,6 +120,8 @@ bool nut_alu_opcode(nut_state *s,unsigned opcode)
     return false;
 }
 
+/* Native C adapter/helper (no individual ROM entry). Optional logical-operation quirk for differential compatibility with the earlier Nonpareil validation; not a firmware subroutine.
+ */
 bool nut_alu_step(nut_state *s,nut_alu_context *ctx,unsigned opcode)
 {
     if (!ctx || !valid_state(s)) return false;

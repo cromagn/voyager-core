@@ -5,6 +5,13 @@
 #define BR(pc,v) OBS(pc); bool v=s->carry;s->carry=false
 #define CM(pc) do {OBS(pc);nut_exchange(s,&s->c,&s->m,NUT_W);}while(0)
 #define PTR(pc,p) do {OBS(pc);nut_set_pt(s,p);}while(0)
+/* ADD/SUB entry: SUB complements the sign; split mantissa from sign/exponent.
+ * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+ * --- 10BE-10C0 ---
+ * 10BE: 2BE      C=-C-1 S
+ * 10BF: 02E      B=0 W
+ * 10C0: 07A      AB EX M
+ */
 hp_as_status hp_addsub_rom(nut_state *s,bool subtract,hp_md_observer observer,void *context){
     hp_real_parts a,b;
     if(!s||!s->decimal||s->select_q||s->p>13||s->q>13||
@@ -14,6 +21,21 @@ hp_as_status hp_addsub_rom(nut_state *s,bool subtract,hp_md_observer observer,vo
     AL(10C0,AB_EX,M);
     return hp_rom_add_prepared(s,observer,context);
 }
+/* Common arithmetic entry. Save operand and bias exponents to compare unsigned BCD.
+ * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+ * --- 10C1-10CB ---
+ * 10C1: 158      M=C
+ * 10C2: 046      C=0 X
+ * 10C3: 03E      B=0 S
+ * 10C4: 05E      C=0 S
+ * 10C5: 1D8      CM EX
+ * 10C6: 01C      PT= 3
+ * 10C7: 3D4      DEC PT
+ * 10C8: 176      A=A+1 XS
+ * 10C9: 236      C=C+1 XS
+ * 10CA: 354      ? PT= 12
+ * 10CB: 3E3      JNC 10C7
+ */
 hp_md_status hp_rom_add_prepared(nut_state *s,hp_md_observer observer,void *context){
     OBS(10C1);nut_copy(s,&s->m,s->c,NUT_W);
     AL(10C2,C_ZERO,X);
@@ -29,6 +51,17 @@ hp_md_status hp_rom_add_prepared(nut_state *s,hp_md_observer observer,void *cont
         OBS(10CA);s->carry=nut_pt(s)==12;
         OBS(10CB);s->carry=false;
     }while(nut_pt(s)!=12);
+    /* Zero shortcuts and register arrangement before comparing magnitudes.
+     * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+     * --- 10CC-10D2 ---
+     * 10CC: 0EE      BC EX W
+     * 10CD: 2EE      ? C<>0 W
+     * 10CE: 16B      JNC 10FB
+     * 10CF: 1D8      CM EX
+     * 10D0: 06E      AB EX W
+     * 10D1: 2EE      ? C<>0 W
+     * 10D2: 14B      JNC 10FB
+     */
     AL(10CC,BC_EX,W);
     AL(10CD,C_NONZERO,W);
     BR(10CE,y_nonzero);
@@ -38,6 +71,27 @@ hp_md_status hp_rom_add_prepared(nut_state *s,hp_md_observer observer,void *cont
         AL(10D1,C_NONZERO,W);
         BR(10D2,x_nonzero);
         if(x_nonzero){
+            /* Order by exponent, then by mantissa if equal.
+             * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+             * --- 10D3-10E3 ---
+             * 10D3: 326      ? A<B X
+             * 10D4: 087      JC 10E4
+             * 10D5: 1D8      CM EX
+             * 10D6: 06E      AB EX W
+             * 10D7: 326      ? A<B X
+             * 10D8: 3DF      JC 10D3
+             * 10D9: 0AE      AC EX W
+             * 10DA: 1D8      CM EX
+             * 10DB: 30E      ? A<C W
+             * 10DC: 023      JNC 10E0
+             * 10DD: 1D8      CM EX
+             * 10DE: 0AE      AC EX W
+             * 10DF: 02B      JNC 10E4
+             * 10E0: 1D8      CM EX
+             * 10E1: 0AE      AC EX W
+             * 10E2: 1D8      CM EX
+             * 10E3: 06E      AB EX W
+             */
             /* Select the larger exponent. If equal, larger mantissa. */
             for(;;){
                 AL(10D3,A_LT_B,X);
@@ -61,6 +115,23 @@ hp_md_status hp_rom_add_prepared(nut_state *s,hp_md_observer observer,void *cont
                 }
                 break;
             }
+            /* Opposite signs: decimal complement; ensure a guard decade when exponents differ.
+             * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+             * --- 10E4-10F0 ---
+             * 10E4: 19E      A=A-B S
+             * 10E5: 35E      ? A<>0 S
+             * 10E6: 05B      JNC 10F1
+             * 10E7: 28E      C=-C W
+             * 10E8: 11E      A=C S
+             * 10E9: 326      ? A<B X
+             * 10EA: 03B      JNC 10F1
+             * 10EB: 1D8      CM EX
+             * 10EC: 2FC      RCR 13
+             * 10ED: 1D8      CM EX
+             * 10EE: 06E      AB EX W
+             * 10EF: 1A6      A=A-1 X
+             * 10F0: 06E      AB EX W
+             */
             AL(10E4,A_SUB_B,S);
             AL(10E5,A_NONZERO,S);
             BR(10E6,opposite);
@@ -80,6 +151,20 @@ hp_md_status hp_rom_add_prepared(nut_state *s,hp_md_observer observer,void *cont
                     AL(10F0,AB_EX,W);
                 }
             }
+            /* Shift the smaller operand one decade at a time; sign extension preserves its complement.
+             * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+             * --- 10F1-10FA ---
+             * 10F1: 326      ? A<B X
+             * 10F2: 04B      JNC 10FB
+             * 10F3: 166      A=A+1 X
+             * 10F4: 3CE      C SR W
+             * 10F5: 0BE      AC EX S
+             * 10F6: 11E      A=C S
+             * 10F7: 3D4      DEC PT
+             * 10F8: 2D4      ? PT= 13
+             * 10F9: 3C3      JNC 10F1
+             * 10FA: 04E      C=0 W
+             */
             /* Align smaller mantissa in C, extending its complement sign. */
             for(;;){
                 AL(10F1,A_LT_B,X);
@@ -96,6 +181,21 @@ hp_md_status hp_rom_add_prepared(nut_state *s,hp_md_observer observer,void *cont
             }
         }
     }
+    /* Add aligned quantities, remove the exponent bias; transfer to shared normalization.
+     * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
+     * --- 10FB-1106 ---
+     * 10FB: 0AE      AC EX W
+     * 10FC: 198      C=M
+     * 10FD: 0EE      BC EX W
+     * 10FE: 12E      A=A+B W
+     * 10FF: 276      C=C-1 XS
+     * 1100: 276      C=C-1 XS
+     * 1101: 276      C=C-1 XS
+     * 1102: 276      C=C-1 XS
+     * 1103: 276      C=C-1 XS
+     * 1104: 000      NOP
+     * 1105: 3E1 03A  ?NC GOTO 0EF8
+     */
     AL(10FB,AC_EX,W);
     OBS(10FC);nut_copy(s,&s->c,s->m,NUT_W);
     AL(10FD,BC_EX,W);
@@ -110,6 +210,8 @@ hp_md_status hp_rom_add_prepared(nut_state *s,hp_md_observer observer,void *cont
     hp_rom_normalize(s,observer,context);
     return HP_MD_OK;
 }
+/* Native C adapter/helper (no individual ROM entry). Validate packed real arguments and report out-of-range exponent without UI saturation.
+ */
 static hp_as_status real_op(nut_word y,nut_word x,nut_word *out,bool subtract){
     hp_real_parts a,b,r;
     if(!out||!hp_real_decode(y,&a)||!hp_real_decode(x,&b))return HP_MD_INVALID;
@@ -126,5 +228,9 @@ static hp_as_status real_op(nut_word y,nut_word x,nut_word *out,bool subtract){
     }
     *out=s.c;return HP_MD_OK;
 }
+/* Native C adapter/helper (no individual ROM entry). ADD facade: calls real_op with positive operation.
+ */
 hp_as_status hp_add_real(nut_word y,nut_word x,nut_word *out){return real_op(y,x,out,false);}
+/* Native C adapter/helper (no individual ROM entry). SUB facade: reverses the second operand sign through real_op.
+ */
 hp_as_status hp_sub_real(nut_word y,nut_word x,nut_word *out){return real_op(y,x,out,true);}

@@ -1,0 +1,9 @@
+math/addsub.c 72 verified ROM listing rows
+math/muldiv.c 94 verified ROM listing rows
+math/range.c 23 verified ROM listing rows
+math/real.c 0 verified ROM listing rows
+math/sqrt.c 80 verified ROM listing rows
+math/trans.c 513 verified ROM listing rows
+nut/alu.c 9 verified ROM listing rows
+nut/nut.c 16 verified ROM listing rows
+8 modified source files, 807 verified assembly rows; all .c/.h/.inc files have identical non-comment text tokens.

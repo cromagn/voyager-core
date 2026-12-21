@@ -1,4 +1,6 @@
 #include "real.h"
+/* Native C adapter/helper (no individual ROM entry). Packed representation: digit 13 sign (0 or 9), digits 12..3 ten-digit normalized mantissa, digits 2..0 exponent in decimal ten-complement. Zero is canonical. No host floating-point.
+ */
 bool hp_real_encode(hp_real_parts p,nut_word *out){
     if(!out||p.exponent < -99||p.exponent>99)return false;
     if(!p.mantissa){*out=0;return true;}
@@ -8,6 +10,8 @@ bool hp_real_encode(hp_real_parts p,nut_word *out){
     *out=(m<<12)|e|(p.negative?UINT64_C(0x90000000000000):0);
     return true;
 }
+/* Native C adapter/helper (no individual ROM entry). Inverse encoding with strict BCD, exponent range and normalization checks. The ROM range check is at 1159..116F, not this adapter.
+ */
 bool hp_real_decode(nut_word x,hp_real_parts *out){
     if(!out||!nut_is_bcd(x))return false;
     if(!x){*out=(hp_real_parts){0};return true;}
