@@ -1,0 +1,16 @@
+cc -O2 -std=c99 -Wall -Wextra -Werror -fPIC -shared nut/nut.c math/sqrt.c -o libhpcore.so
+python3 tests/test_core.py
+Fields: 3136 pointer/field combinations, PASS; LC/pointer: 1176 cases, PASS
+Arithmetic / shift / copy / exchange / tests: 100000 randomized scenarios x 10 checks, PASS
+Packing: 10003 round trips + invalid values, PASS
+SQRT: 20016 normalized inputs; exact integer reference for raw 13 digits and rounded 10 digits, PASS
+sqrt0.02.csv: 243 snapshots match
+sqrt0.25.csv: 132 snapshots match
+sqrt10.csv: 282 snapshots match
+sqrt12345.csv: 225 snapshots match
+sqrt2.csv: 243 snapshots match
+sqrt20.csv: 330 snapshots match
+sqrt4.csv: 123 snapshots match
+sqrt9.csv: 126 snapshots match
+sqrt99.csv: 336 snapshots match
+ROM trace comparison: 9 inputs, 2040 snapshots, zero mismatches
