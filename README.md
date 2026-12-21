@@ -1,447 +1,289 @@
-# HP Core 0.13 — native BCD real arithmetic
+# Voyager Core
 
-> **Licensing:** MIT applies only to the original components specified in [NOTICE.md](NOTICE.md). HP-derived and third-party material is excluded; see [THIRD_PARTY.md](THIRD_PARTY.md). The repository is not wholly MIT-licensed.
+### Preserving the mathematics. Reimagining the machine.
 
-**Release 0.13:** ROM assembly annotations for all existing real arithmetic kernels; no executable changes. Run `make test` from this directory.
-Independent native C99 arithmetic library for the HP Voyager project.
-Based on documentation, the user's supplied HP-15C ROM disassembly,
-captured original firmware execution traces, and historical HP mathematics.
-Not an instruction-fetch emulator and not full calculator firmware.
+**A native C99 decimal arithmetic core inspired by the Hewlett-Packard Voyager calculators.**
 
+*Dedicated to the engineers who made extraordinary mathematics possible on extraordinarily modest hardware.*
 
+[Project philosophy](#why-voyager-core) · [Architecture](#architecture) · [Current capabilities](#current-capabilities) · [Validation](#validation) · [Getting started](#getting-started) · [Historical references](#historical-references)
 
-## v0.6: ADD/SUB, original HP real floating-point arithmetic
+> **Status:** v0.13 — experimental real-number arithmetic core, based on the HP-15C numerical routines. Not a complete calculator or a cycle-accurate emulator. Licensing is limited in scope; see [License and provenance](#license-and-provenance).
 
-Added `math/addsub.c` and `math/addsub.h`, exported through `hp_core.h`.
-Public calls `hp_add_real(y,x,&result)` and `hp_sub_real(y,x,&result)`
-share the canonical 56-bit packed BCD format and range statuses used by
-MUL/DIV. The observer-compatible native C numeric routine
-`hp_addsub_rom(&state, subtract, observer, context)` begins at
-10BF for addition, 10BE for subtraction. It uses structured branches
-and ALU primitives, no fetch/decode emulator or floating point.
+---
 
-| ROM address | Role |
-|---|---|
-| 10BE | Negate sign nibble for subtraction |
-| 10BF–10CB | Separate sign/mantissa; bias exponents by +500 |
-| 10CC–10E3 | Zero handling; order by exponent then mantissa |
-| 10E4–10F0 | Different signs: complement, extra decade when exponents differ |
-| 10F1–10FA | Align smaller operand by decimal shift with sign extension |
-| 10FB–1106 | Add, remove exponent bias |
-| 0EF8–0F1F | Shared normalization and rounding |
+## Why Voyager Core
 
-The existing MUL normalization and finalizer were factored into private
-shared functions (declared in finalize.h), with no intended change
-in behavior. SQRT's existing observer path is unchanged.
+In 1981 and 1982, Hewlett-Packard introduced the Voyager family of pocket calculators. The HP-11C and HP-12C addressed scientific and financial calculation; the HP-15C extended scientific computing to complex numbers, matrices, numerical integration and equation solving; the HP-16C was designed for computer science and digital electronics. The family also included the HP-10C.
 
-Validation:
-- 406 actual ROM executions (203 ADD + 203 SUB), re-executed with the
-  retained pinned Nonpareil harness binary; 70,185 pre-instruction
-  register snapshots plus 406 return states, zero mismatches.
-- Independent Python Decimal oracle: 26,613 pairs for both ADD and SUB,
-  53,226 comparisons, zero differences. All earlier regression suites pass.
-- The tests compare the numeric core, not the real physical CPU or UI.
-  The original overflow/underflow policy is not implemented; canonical
-  API reports statuses without writing output.
-- Reference traces, hashes, assembly and live recapture procedure:
-  `reference/addsub/`.
+Behind their compact form lay an exceptional collaboration between mathematics, firmware and hardware engineering. Working with small memories, limited computing resources and strict power budgets, HP's engineers designed numerical methods around the capabilities of their machines rather than treating those constraints as an afterthought.
 
-## v0.5: integrated multiplication and division
+Decimal shifts, additions, trial subtractions, carefully chosen constants and extended intermediate precision made sophisticated mathematical functions practical on a digit-oriented architecture.
 
-Native C99 implementation of the real numeric routines discovered in the
-HP-15C ROM, using the existing v0.4 ALU; no instruction-fetch loop, binary
-floating-point or libm. The packed real API is available via `hp_core.h`:
+Decades later, we can run those calculators in an emulator. But Voyager Core asks a different question:
 
-    hp_mul_real(y, x, &result);
-    hp_div_real(y, x, &result);  /* Y / X, RPN operand order */
-    hp_sqrt_real(x, &result);
+**What if we preserved the mathematical character of these machines without requiring the original processor to execute their firmware?**
 
-All three consume and produce the same canonical 56-bit HP-real format.
-The original lower-level MUL/DIV entries remain available in math/muldiv.h
-with observers for ROM instruction addresses. The MUL/DIV wrappers validate
-canonical inputs and leave output unchanged on error. They return
-HP_MD_OK, HP_MD_DIVZERO, HP_MD_INVALID, HP_MD_OVERFLOW, or HP_MD_UNDERFLOW.
-The last two represent an explicit library API policy: the rounded result
-exponent is outside -99..99. They are NOT an implementation of the HP
-calculator's overflow flag, saturation or underflow-to-zero display behavior.
-No RPN stack, complex/matrix operations or calculator UI is included.
+The aim is not merely to obtain the same mathematical answers using today's standard libraries. It is to understand why the original methods worked, preserve the relevant decimal arithmetic and rounding behavior, and express those methods in readable, maintainable C for contemporary hardware.
 
-| Routine | ROM address | Method |
+An emulator preserves a machine as it was. Voyager Core explores how its numerical ideas can live beyond that machine. Both approaches have value.
+
+## Engineering principles
+
+- **Preserve decimal arithmetic.** Binary-coded decimal (BCD) remains the native numerical representation, not a display conversion applied to a binary floating-point calculation.
+- **Preserve the algorithms.** Avoid replacing reconstructed routines with host `sqrt()`, `log()`, `sin()` or other libm implementations.
+- **Preserve numerical details.** Intermediate digits, carries, borrows, normalization, rounding, overflow and underflow are part of the behavior being studied.
+- **Make the code readable.** Use structured C functions, loops and conditionals rather than a runtime ROM interpreter.
+- **Keep the historical evidence visible.** Annotated firmware addresses and decoded NUT instructions accompany the corresponding native stages. Modern explanatory comments are our interpretations, not recovered HP source comments.
+- **Measure fidelity rather than assume it.** Compare against recorded executions of the original firmware in Nonpareil and, where available, independent numerical oracles.
+
+## Architecture
+
+```text
+        Future calculator applications / embedded targets
+                            |
+                    Public C API (hp_core.h)
+                            |
+          Calculator range policy and sticky flag 9
+                            |
+        +------------------------------------------+
+        | ADD / SUB   MUL / DIV   SQRT             |
+        | LN / EXP    LOG / 10^x / y^x             |
+        | SIN / COS / TAN                          |
+        +------------------------------------------+
+                            |
+          Shared decimal normalization and rounding
+                            |
+           NUT-inspired digit and field arithmetic
+                            |
+        A / B / C / M / N   |   P / Q   |   Carry
+           14 nibbles per word, decimal or hex mode
+                            |
+                      Portable C99
+```
+
+This is a conceptual view of the layers, not a complete NUT processor block diagram. The arithmetic core uses logical NUT register semantics while replacing instruction fetch, keyboard dispatch, and selected RAM/stack handoffs with native C control flow and arguments.
+
+### A decimal machine at heart
+
+A logical register holds 14 four-bit digits (56 bits), packed in a `uint64_t`. The real-number interface uses the following decimal word format:
+
+| Sign | Normalized mantissa | Exponent |
+|:---:|:---:|:---:|
+| digit 13 | digits 12–3 | digits 2–0 |
+| 0 or 9 | 10 decimal digits | 3 digits, ten's complement |
+
+The canonical public exponent range is −99 to +99. Internal routines retain additional working digits where the original numerical paths require them.
+
+The ALU models all 32 class-2 operations and the eight NUT field selections, including digit-level arithmetic in decimal and hexadecimal modes. Changing radix changes arithmetic semantics, not the existing register contents. This makes the NUT-inspired layer useful independently of the higher-level numerical functions.
+
+See [nut/](nut/), [math/real.h](math/real.h) and the [architecture and test history](#development-history).
+
+## The mathematics worth preserving
+
+### Square root: extracting digits without a multiplier
+
+William E. Egbert's 1977 article on square roots describes an elegant decimal digit-by-digit method. If an approximation is extended by a quantity d, its square increases by
+
+```
+(a + d)^2 - a^2 = 2*a*d + d^2
+```
+
+The square-root routine can exploit that relationship through trial subtraction and decimal shifts, undoing the last subtraction when it exceeds the remainder. The NUT implementation studied here uses such a loop at ROM addresses 0FCB–0FD4.
+
+The insight is not that square root is difficult on a modern processor. It is that the original engineers turned an apparently expensive calculation into a succession of simple operations suited to the hardware.
+
+See [math/sqrt.c](math/sqrt.c) and the square-root article in [Historical references](#historical-references).
+
+### Logarithms and exponentials: multiplication by shifting and adding
+
+The historical logarithmic algorithms exploit identities such as
+
+```
+ln(m * 10^k) = ln(m) + k * ln(10)
+m * (1 + 10^-j) = m + m * 10^-j
+```
+
+With a small table of logarithmic weights, decimal shifts and accumulations can perform much of the work. The native implementation preserves the reconstructed constant handling, range reduction and residual correction rather than using a general-purpose host logarithm.
+
+See [the LN/EXP reconstruction](reference/transcendental/README.md).
+
+### Trigonometry: building a result from elementary rotations
+
+The historical method reduces the angle, uses elementary arctangent weights and forms the corresponding tangent or cotangent through digit-driven shift/add stages. Sine and cosine reuse the shared arithmetic routines.
+
+The current implementation supports degrees, radians and gradians for real inputs. Finite-precision angle reduction remains an important limitation, particularly for very large radian arguments.
+
+See [the trigonometric reconstruction](reference/trig/README.md).
+
+### The value of an extra digit
+
+A particularly revealing regression test compares two ways of evaluating 2 raised to the third power:
+
+| Computation | Recorded result |
+|---|---:|
+| Native power routine preserving extended intermediate precision | 8.000000000 |
+| Separate public LN, MUL and EXP calls, rounding at each stage | 8.000000003 |
+
+The numerical difference is small, but the engineering lesson is substantial: **the precision of an algorithm is determined by the entire calculation path, not only the precision of its final result.**
+
+This is a concrete example from [tests/test_power.py](tests/test_power.py), not a general claim that the historical implementation is always more accurate than modern libraries.
+
+## Current capabilities
+
+| Component | Current scope | Technical documentation |
 |---|---|---|
-| MUL | 0EE1–0EF6 | Decimal digitwise repeated addition |
-| DIV | 0F5F–0F84 | Decimal restoring division |
-| SQRT | 0FA3–0FD4 | Digitwise trial subtraction |
-| Result normalization and rounding | 0F00–0F15, 0F1B–0F1F | Decimal guard digits, half-up rounding |
+| NUT-inspired ALU | Packed registers, fields, decimal/hex operations | [nut/](nut/) |
+| Real representation | Canonical 56-bit packed BCD | [real.h](math/real.h) |
+| ADD, SUB | Real arithmetic | [Add/sub](reference/addsub/README.md) |
+| MUL, DIV | Real arithmetic | [Mul/div](reference/muldiv/README.md) |
+| SQRT | Real square root | [sqrt.c](math/sqrt.c) |
+| Range handling | Saturation, underflow, sticky overflow flag | [Range](reference/range/README.md) |
+| LN, EXP | Real natural logarithm and exponential | [Transcendental](reference/transcendental/README.md) |
+| LOG, 10^x, y^x | Real common logarithm and powers | [Power](reference/power/README.md) |
+| SIN, COS, TAN | Real trig; DEG/RAD/GRAD | [Trig](reference/trig/README.md) |
+| Historical annotations | ROM-to-C stage mapping throughout existing core | [ROM commentary](reference/rom-comments/README.md) |
 
-The finalizer logic is deliberately kept in both modules to retain the
-previous SQRT observer behavior without changing that tested path.
+The HP-15C is the current numerical reference. The broader Voyager family is a long-term research direction, not a claim of existing HP-11C, HP-12C or HP-16C compatibility.
 
-### v0.5 actual test results
+## Validation
 
-- All previous `make test` regression suites passed.
-- Replayed 444 instruction snapshots (and two return states) from stored
-  actual Nonpareil key traces, including A/B/C/M/N/P/Q, decimal and carry.
-- All 238 recorded numeric results from the earlier Nonpareil campaign
-  reproduced in the integrated C kernel. Previous campaign compared 65,046
-  instruction states; these full traces were not all retained, so v0.5
-  rechecks 238 final words and the two retained full traces, not 65,046 states.
-- Independent Python Decimal oracle: 22,365 operand pairs, both operations
-  (44,730 comparisons), no differences, including signs, zero, extreme
-  exponents, rounding ties and explicit range statuses. Tests are not
-  exhaustive and do not establish silicon equivalence.
-- The upstream Nonpareil checkout was not available at integration time;
-  the new integration was validated by replay and regression tests, rather
-  than a fresh live Nonpareil run. Earlier live campaign artifacts are
-  preserved in `reference/muldiv/`.
+The project uses Eric Smith's [Nonpareil](https://github.com/brouhaha/nonpareil) as an external reference, pinned for the historical campaigns to commit [c347bc1](https://github.com/brouhaha/nonpareil/commit/c347bc1ab20170c253512042f7aac0d952f304ea).
 
-Run `make test` with GCC and Python 3. To recapture live traces when a
-checkout of the pinned Nonpareil version is available:
+Selected recorded results from previous releases:
 
-    make
-    python3 tests/nonpareil/muldiv/validate.py /path/to/nonpareil
+| Campaign | Recorded comparisons | Differences |
+|---|---:|---:|
+| ALU, default and optional legacy-quirk builds (v0.4) | 3,768,448 comparisons | 0 |
+| ADD/SUB (v0.6) | 70,185 pre-instruction snapshots | 0 |
+| LN/EXP (v0.8) | 507,783 numeric snapshots | 0 |
+| LOG / 10^x / y^x (v0.10) | 807 output/status/flag comparisons | 0 |
+| SIN/COS/TAN (v0.11–0.12) | 999 captured reference cases | 0 |
+| Structured trig refactor versus v0.11 | 43,173 additional calculations | 0 |
 
-A standalone example:
+These are different kinds of evidence, not additive counts of unique mathematical inputs. Some releases ran live emulator campaigns; later releases replay retained reference data or compare against earlier C versions. Independent integer and Python Decimal tests provide a separate check where implemented.
 
-    cc -std=c99 -O2 nut/*.c math/*.c examples/math_demo.c -o math_demo
-    ./math_demo
+The v0.13 documentation pass was recorded as passing all nine default regression scripts, with identical release-library bytes compared with v0.12 under the recorded GCC configuration. Neither these results nor the table above constitute exhaustive verification, physical-silicon validation, or a proof of correctly rounded results for every function.
 
-## v0.4: differential validation against actual Nonpareil
+Evidence and reproduction details: [tests/](tests/), [reference/](reference/), [historical release notes](#development-history).
 
-Reference: Eric Smith's Nonpareil, upstream git commit
-`c347bc1ab20170c253512042f7aac0d952f304ea`.
-The two CPU/digit source hashes also match the earlier SQRT trace experiment:
-- proc_nut.c: ebfc4a5e8784f4c594813b9ac8e0b43e16695c8775ab5cd9f13249657e11ace6
-- digit_ops.c: 71dfbf1c437cda8fd8ca91d56e7ca214bbae8ef413662c9b466fe00f060525ad
+## Getting started
 
-Reproduce (requires GCC or compatible C compiler and a local checkout):
-    
-    git clone https://github.com/brouhaha/nonpareil.git
-    git -C nonpareil checkout c347bc1ab20170c253512042f7aac0d952f304ea
-    tests/nonpareil/run.sh ./nonpareil
-    tests/nonpareil/run.sh ./nonpareil quirks
-    make test
+On Linux, use a C99 compiler, Make and Python 3 (standard library).
 
-The headless harness compiles unmodified upstream CPU, digit arithmetic,
-LCD and disassembler sources, stubbing unrelated GUI/keyboard/audio glue.
-It injects a single instruction at ROM address 0 and calls execute_cycle.
-For each step it compares A/B/C/M/N, P/Q, active pointer, decimal mode
-and carry. No original calculator ROM is needed for this test.
-The upstream code is not redistributed in this archive.
+```sh
+git clone https://github.com/cromagn/voyager-core.git
+cd voyager-core
+make
+make test
+```
 
-Every class-2 encoding is tested for all 14 x 14 pointer pairs and
-both active pointer selections, with four cases (zeros, maximum digits,
-two random cases) per combination in each radix/input category.
-Each build runs another 180,000 fixed-opcode cases and 500,000 consecutive
-ALU instruction steps. Both builds use the same deterministic inputs.
-The baseline v0.3 matched 1,264,877 cases and rejected 119,347.
-v0.4 matches all 1,884,224 cases per build, including the sequential tests.
-Default and NUT_BUGS builds combined: 3,768,448 comparisons, zero mismatches.
-There were 11,783 triggers of the optional AND/OR legacy behavior.
+The default build creates `libhpcore.so`. The native library needs no original ROM image, emulator, binary floating-point math library or heap allocation. Optional fresh firmware-trace capture requires separately obtained reference tools and materials; consult the provenance notes before using or distributing them.
 
-Changes:
-1. Decimal arithmetic now accepts any 4-bit digit, including A-F.
-   The digit computation retains only its low four bits after decimal
-   correction. The integer-number encoder/decoder still validates BCD.
-2. Optional nut_alu_step(state, context, opcode) models the Nonpareil
-   NUT_BUGS logical quirk when context.emulate_logic_quirk is true.
-   After a carry with the last arithmetic field ending at digit 13,
-   AND/OR can copy the resulting C[0] into A[13] and C[13].
-   This extra mode is opt-in; regular mathematical primitives are unchanged.
-   Context must be maintained across ALU sequences, not assumed to emulate
-   intervening unimplemented non-ALU instructions.
+### Example: native decimal arithmetic
 
-These are differential comparisons against a pinned software model, not
-exhaustive tests of every 56-bit operand combination or physical chip.
-See tests/nonpareil/*.txt for raw output of the runs. Previous SQRT tests
-still pass, including all 199 exponents and recorded execution traces.
+```c
+#include "hp_core.h"
 
-## Native ALU (introduced in v0.3, validated and extended in v0.4)
-
-The original v0.2 primitives remain unchanged. The new `nut/alu.c`
-implements all 32 class-2 operations through two interfaces:
-
-    nut_alu(&state, NUT_C_INC, NUT_W);
-    nut_alu_opcode(&state, 0x22e);
-
-The second API optionally decodes original 10-bit instruction words;
-it is not a CPU emulator or a requirement for writing structured C math.
-The class-2 encoding is (operation << 5) | (field << 2) | 2.
-In addition it supports SETDEC, SETHEX, whole-word AND/OR and RCR.
-
-The representation is a uint64_t with only the low 56 bits used (14
-packed nibbles). Hex/decimal mode changes the arithmetic radix without
-converting register contents. Carry is local to the result: overflow for
-addition, borrow for subtraction, or the Boolean result of a test.
-For an invalid operation, field, pointer or out-of-range register value,
-the checked entry points return false and leave
-the state unchanged. Non-arithmetic bit operations do not require BCD data.
-
-Tests: 142,464 independently evaluated class-2 cases spanning all 256
-encodings in each radix, including exhaustive single-nibble operand
-pairs; 20,000 logical, rotate and mode cases; negative API tests.
-All pre-existing regression tests also pass, including the recorded
-Nonpareil SQRT traces. The original ALU tests use a separate Python integer oracle. The new
-differential suite executes actual Nonpareil CPU cycles (see below).
-Instruction timing, undocumented silicon behavior outside the modeled
-quirk, full CPU pipeline semantics, peripherals and the execution loop
-remain outside our fidelity claim.
-Unsigned/signed interpretation and 64-bit HP-16C operations belong
-in a future layer above this 56-bit ALU.
-
-Reference: NUT opcode tables and fields, based on Nonpareil:
-https://kerouanton.github.io/hp-voyager-internals/hp15c/instruction-set.html
-
-Standalone demo (no math library, no emulator):
-
-    cc -std=c99 -I nut nut/nut.c nut/alu.c examples/alu_demo.c -o alu_demo
-    ./alu_demo
-
-## Design (retained from v0.1)
-
-Five logical 56-bit registers A/B/C/M/N, packed in uint64_t; P/Q digit pointers;
-eight fields P, X, WP, W, PQ, XS, M, S. PQ extends from P to nibble 13 when
-P > Q. Nibble 0 is least-significant. BCD and hexadecimal arithmetic, field-local
-carry/borrow, copy/exchange, shifts, comparisons and literal loading.
-Outside-field digits are preserved. As of v0.4, decimal operations
-also accept noncanonical A-F digits with correction semantics validated
-against Nonpareil. The numeric format API still requires valid BCD. The generic API does not enforce each native instruction's operand
-restrictions. No implicit global CPU cycle is modeled.
-
-## Numeric format (new)
-
-math/real.h exposes hp_real_encode and hp_real_decode. A word represents:
-sign (nibble 13: 0 positive, 9 negative), 10-digit normalized mantissa
-(nibbles 12..3), exponent (nibbles 2..0, ten's complement). Exponent range
--99..99, zero is canonical 00000000000000. For example:
-02000000000998 represents 2*10^-2; 92000000000000 represents -2.
-The API uses a binary integer only for transport and format validation,
-not for evaluating the square root.
-
-## Complete real SQRT (new)
-
-math/sqrt.c uses structured C and BCD operations at all stages of the numeric
-routine, from entry 0FA3 to normal return (0F10 or 0F13); negative arguments
-exit at entry to the ROM's error routine 1385. No libm, no floating point.
-The previous normalized function and digit-loop API remain available.
-
-- hp_sqrt_real(word, &result): pure packed HP-real interface; returns
-  HP_SQRT_OK, HP_SQRT_DOMAIN (corresponds to HP Error 0), or
-  HP_SQRT_INVALID. The caller implements the displayed error.
-  Output is not modified on failure.
-- hp_sqrt_rom(&state, observer, context, return_pc): lower level routine
-  operating on logical NUT state with C=input, decimal mode, P selected,
-  canonical input. Observer yields original address and current register
-  snapshot; return_pc is an observer label, not a native stack address.
-
-### Address-to-algorithm mapping
-
-| ROM address | Role |
-|-------------|------|
-| 0FA3–0FAF | Separate mantissa/exponent, reject negative, detect zero |
-| 0FB1–0FBF | Scale mantissa by 5; calculate 5 times exponent in a rearranged decimal representation; complement path handles negative exponent |
-| 0FC0–0FCA | Use parity; shift appropriate mantissa and exponent fields; build trial seed 5 |
-| 0FCB–0FD4 | Trial subtraction, increment, undo borrow, shift, repeat |
-| 0F04–0F15 | Round using doubling of three guard digits, restore exponent/sign, canonicalize zero |
-
-Mathematical provenance: William E. Egbert, "Personal Calculator Algorithms I:
-Square Roots", HP Journal, May 1977, p. 22 onward:
-https://hparchive.com/Journals/HPJ-1977-05.pdf#page=22
-The article derives a digitwise update from the difference between squares:
-for previous approximation a and next digit b at decade j, the incremental
-square is 2*a*b*10^j + (b*10^j)^2. The next digit is chosen so that the
-remainder stays nonnegative. The firmware avoids multiplication in the digit
-loop by sequential subtraction of incremented trial quantities. The HP
-calculator newsletter (June 2008, p. 9) also explains the half-square identity
-sum(k-1/2, k=1..n)=n^2/2:
-https://h20331.www2.hp.com/Hpsub/downloads/HP_0608_Calc_eNL_Final.pdf#page=9
-The mathematical principle matches the loop observed in the HP-15C dump.
-The paper predates the 15C; the precise register handling, exponent and
-rounding paths are reconstructed from the later ROM, not attributed to
-the paper. The overflow-after-rounding path 0F0A–0F0C exists in the disassembly
-and is implemented but not exercised by our canonical input tests.
-
-## Build and test
-
-On Linux with a C99 compiler, make, Python 3 (standard library only):
-
-    make test
-
-Embedded compilation uses nut/nut.c, nut/alu.c, math/real.c, math/sqrt.c, math/muldiv.c and math/addsub.c.
-No libm, heap allocation, or emulator required by the library.
-The test harness uses Linux shared library/Python ctypes.
-
-- v0.1 tests repeated unchanged: fields, LC/pointers, randomized arithmetic,
-  packed input, exact normalized sqrt, 9 digit-loop traces.
-- v0.2 full real sqrt: 31,592 positive inputs across all 199 exponents;
-  exact integer midpoint oracle for correctly rounded 10-digit result;
-  398 negatives, zero, five invalid encodings.
-- Full numeric route 0FA3–return or 1385: 11 captured input cases, 2,485 states.
-  A/B/C/M/N/P/Q, decimal mode, carry and address match every available
-  snapshot. Traces come from Nonpareil, not physical hardware. Selector was
-  not recorded in the older traces; P selection is assumed, consistent
-  with observed pointer changes. Original caller return address was 0096.
-  No exhaustive claim about original ROM is made.
-
-reference/sqrt_traces.zip contains earlier captured CSVs (not a ROM).
-reference/hp15c_sqrt.asm contains our previous annotated routine.
-tests/results.txt records the run. The original error handler after 1385,
-complex-mode SQRT, the RPN stack, matrix operations and display are out of
-scope. No performance work was attempted in v0.2.
-
-## Architecture references
-
-- Advanced Software Development Tools Programming Manual, TEF instructions
-  (p. 44 printed), field definition, PQ behavior, arithmetic status:
-  https://literature.hpcalc.org/community/hp41-adv-software-dev.pdf#page=50
-- ProtoSYSTEM Owner's Manual, class 2 fields:
-  https://literature.hpcalc.org/community/hp41-protosystem.pdf#page=15
-
-Next: investigate the transcendental routines, preserving decimal precision and rounding.
-
-## v0.7 — HP-15C range checker and persistent overflow flag
-
-New: math/range.c and math/range.h. Original range routine 1159–116F
-uses BCD ALU primitives. No floating-point operations or CPU emulation
-are added. Public calculator-level functions hp_calc_add/sub/mul/div/sqrt
-apply the original range policy to the rounded numeric core result.
-A separate hp_calc_flags object (initialize with {0}) preserves flag 9
-across calls; hp_calc_clear_flag9() clears it.
-
-- Overflow: output saturated to +/-9.999999999e99, flag9 set, status
-  HP_MD_OVERFLOW. Underflow: output canonical zero, flag9 unchanged,
-  status HP_MD_UNDERFLOW. Normal operation leaves flag9 unchanged.
-- Domain or divide-by-zero: no change to output or flag, return
-  HP_MD_DOMAIN or HP_MD_DIVZERO. Invalid arguments: HP_MD_INVALID.
-- Old hp_*_real functions retain previous computational API semantics
-  (range failures leave output unchanged). Existing ABI unchanged;
-  HP_MD_DOMAIN appended to the status enum for the new calculator API.
-- Build embedded programs with math/range.c in addition to earlier files.
-
+int main(void)
+{
     hp_calc_flags flags = {0};
-    nut_word a, b, result;
-    hp_real_encode((hp_real_parts){1000000000, 99, false}, &a);
-    hp_real_encode((hp_real_parts){1000000000, 1, false}, &b);
-    hp_md_status status = hp_calc_mul(a, b, &flags, &result);
-    /* status=HP_MD_OVERFLOW, result=0x09999999999099, flags.flag9=true */
+    nut_word two, three, result;
+    hp_real_parts decoded;
 
-See reference/range/README.md for ROM analysis and validation scope.
-278 live Nonpareil inputs, 2,586 matching states, 15,984 independent
-raw range combinations; full regression via make test.
+    if (!hp_real_encode((hp_real_parts){2000000000ULL, 0, false}, &two) ||
+        !hp_real_encode((hp_real_parts){3000000000ULL, 0, false}, &three))
+        return 1;
 
-## v0.8 — real natural logarithm and exponential
+    if (hp_calc_pow(two, three, &flags, &result) != HP_MD_OK)
+        return 2;
 
-New: math/trans.c, math/trans.h and generated math/trans_lift.inc.
-The build now includes math/trans.c; no libm required. Native C static
-control-flow lift of the real numerical ROM regions (1181 EXP, 12BD LN).
-The shared logarithm weight accumulation loop is hand-structured.
-A full high-level refactor of the remaining kernels is still pending.
-See reference/transcendental/README.md for the original HP algorithm,
-ROM address mapping, exact BCD constants and reproduction instructions.
+    if (!hp_real_decode(result, &decoded))
+        return 3;
 
-    hp_calc_flags flags = {0};
-    nut_word x, result;
-    hp_real_encode((hp_real_parts){2000000000, 0, false}, &x);
-    hp_calc_ln(x, &flags, &result);  /* 0.6931471806 */
-    hp_calc_exp(x, &flags, &result); /* 7.389056099 */
+    /* 8.000000000: mantissa 8000000000, exponent 0. */
+    return decoded.mantissa == 8000000000ULL &&
+           decoded.exponent == 0 && !decoded.negative ? 0 : 4;
+}
+```
 
-696 live Nonpareil operations, 507,783 matching numeric snapshots;
-6,843 independent Decimal checks. Existing range/error/flag policies
-retained. Replay and regression with make test.
+Save as `demo.c` at the repository root and compile:
 
-## v0.9 — structured C for LN and EXP
+```sh
+cc -std=c99 -O2 -I. demo.c nut/*.c math/*.c -o demo
+./demo
+```
 
-Drop-in upgrade from v0.8. The public API, packed BCD format, range
-policy and observer addresses are unchanged. The real-mode kernels now
-use ordinary C functions, loops and conditionals without generated
-labels, jumps, a CPU interpreter, binary floating point or libm.
+The public real functions and calculator-level functions have different range-error policies; see [range.h](math/range.h) before integrating the library.
 
-- EXP: sign/decade reduction, pseudo-division by logarithm weights,
-  shift/add reconstruction, near-zero and large-argument paths.
-- LN: domain check, reduction (including a separate near-unity path),
-  pseudo-multiplication, residual correction, weighted accumulation.
-- Logarithm weights loaded using the original decimal digit sequences.
-- Shared private entry points for division, add-one (addition kernel),
-  normalization and rounding eliminate previously duplicated ROM lifts.
-- The previous generated math/trans_lift.inc stays in the source tree as
-  a reference only; the compiler no longer includes it.
-- Observer callbacks are intended for inspection, not mutation.
-- Internal shared routine loops are bounded by their digit/field logic;
-  the transcendental-specific 100,000-observation guard now counts
-  local operations only. Raw entry validates the 56-bit register width.
+## Repository layout
 
-Run `make clean && make test`. For an optional extra differential test,
-compile v0.8 separately and run
-`python3 tests/test_trans_compat.py /path/to/v0.8/libhpcore.so`.
+| Path | Purpose |
+|---|---|
+| [hp_core.h](hp_core.h) | Public aggregate header |
+| [nut/](nut/) | NUT-inspired word operations and ALU |
+| [math/](math/) | Native BCD numerical kernels and interfaces |
+| [reference/](reference/) | Historical analysis, address maps, traces and method documentation |
+| [tests/](tests/) | Regression suites and recorded evidence |
+| [tools/](tools/) | Disassembly and historical reconstruction tooling |
+| [examples/](examples/) | Small C demonstrations |
 
-Scope remains real LN/EXP; complex mode, keyboard dispatch, stack and
-physical-hardware verification are not included. Saved Nonpareil traces
-are replayed, not regenerated in this release.
+## Development history
 
-## v0.9.1 — integrated distribution
+The repository retains the incremental work from the first digit primitives through real square root, ALU validation, arithmetic, range handling, transcendental functions and the final documentation pass.
 
-All v0.8 sources and fixtures plus the v0.9 refactor are included. The
-v0.9 incremental installation document is retained for historical
-reference; it is not needed for this standalone distribution.
-No arithmetic changes in this packaging release. The v0.9.1 test log
-records a fresh clean build and regression.
+- **v0.1–0.4:** digit primitives, real square root, native ALU and differential testing.
+- **v0.5–0.7:** multiplication, division, addition, subtraction and calculator-level range policy.
+- **v0.8–0.10:** logarithms, exponentials and powers; structured C refactoring and preservation of internal precision.
+- **v0.11–0.13:** direct trigonometric functions, structured control flow and annotated historical context throughout the existing core.
 
-## v0.10 — LOG, 10^x and y^x (real mode)
+[Read the complete original release notes (v0.1–0.13)](https://github.com/cromagn/voyager-core/blob/573c9b8ca85df659cf777c6990150dacb2a2c8ad/README.md) · [Browse the Git history](https://github.com/cromagn/voyager-core/commits/main/)
 
-Added `hp_calc_log10(x, &flags, &result)`,
-`hp_calc_exp10(x, &flags, &result)` and
-`hp_calc_pow(y, x, &flags, &result)`. Existing APIs are unchanged.
-LOG and EXP10 have observer-compatible raw entrances (0F89 / 0EBB).
-No binary floating-point or libm is used; multiplication/division
-entry points and prepared LN/EXP preserve the original internal digits.
-For y^x, native parameters replace the stack and RAM handoff; real-mode
-sign/parity/domain tests are performed on the packed input. Native
-return/status behavior remains the same as the prior calculator API.
-See reference/power/README.md for the reconstruction and test scope.
+### Research directions
 
-## v0.11 — real SIN, COS, TAN
+- Inverse trigonometric and hyperbolic functions.
+- Complex arithmetic, matrices, numerical integration and equation solving.
+- A separate RPN stack, program execution and calculator application layer.
+- Appropriate financial and integer-arithmetic layers for other Voyager-inspired applications.
+- Embedded-target builds, performance profiling and comparisons with physical calculators.
+- Continued provenance review before broader redistribution.
 
-New public calculator functions, in the same packed BCD format:
-    hp_calc_sin(x, HP_ANGLE_DEG, &flags, &result);
-    hp_calc_cos(x, HP_ANGLE_RAD, &flags, &result);
-    hp_calc_tan(x, HP_ANGLE_GRAD, &flags, &result);
+These are proposed directions, not implemented features or committed release dates.
 
-All three angle modes, real input, native C99. No binary floating point
-or libm in the arithmetic core. The first native trig lift uses explicit
-C control flow and shares the existing structured arithmetic kernels;
-the remaining trig-specific loops are still labelled by ROM address.
-See reference/trig/README.md for the original HP paper, address mapping,
-reproduction steps and limitations. 999/999 captured Nonpareil results,
-statuses and flag 9 agree. Regression: make test.
+## Historical references
 
-## v0.12 — structured trig with ROM comments
+The HP Journal is a remarkable record of the mathematical engineering behind pocket calculators. These publications predate the HP-15C in several cases: they explain the lineage of the methods, not necessarily every instruction in its later firmware.
 
-The real trig translation is now ordinary C99: small named functions,
-loops, conditionals and shared BCD arithmetic routines. No generated
-labels, goto statements, ROM runtime dispatch or floating point. Each
-stage in math/trig.c is preceded by the original NUT assembly (address,
-10-bit opcode, mnemonic and branches). The complete previous C lift and
-wrapper are preserved as comment-only historical files in reference/trig.
-No API or number-format changes.
+| Author / publication | Article | Date |
+|---|---|---|
+| David S. Cochran | [Algorithms and Accuracy in the HP-35](https://shiftleft.com/mirrors/www.hpl.hp.com/hpjournal/72jun/jun72a2.htm) | June 1972, pp. 10–11 |
+| William E. Egbert | [Personal Calculator Algorithms I: Square Roots](https://vtda.org/pubs/HP_Journal/HP_Journal_1977-05.pdf#page=22) | May 1977, pp. 22–24 |
+| William E. Egbert | [Personal Calculator Algorithms II: Trigonometric Functions](https://vtda.org/pubs/HP_Journal/HP_Journal_1977-06.pdf#page=17) | June 1977, pp. 17–20 |
+| William E. Egbert | [Personal Calculator Algorithms III: Inverse Trigonometric Functions](https://vtda.org/pubs/HP_Journal/HP_Journal_1977-11.pdf#page=22) | November 1977, pp. 22–23 |
+| William E. Egbert | [Personal Calculator Algorithms IV: Logarithmic Functions](https://vtda.org/pubs/HP_Journal/HP_Journal_1978-04.pdf#page=29) | April 1978, pp. 29–32 |
+| Hewlett-Packard | [HP-15C Advanced Functions Handbook](https://literature.hpcalc.org/items/80) | August 1982 |
+| Hewlett-Packard | [1983 product catalog](https://hparchive.com/Catalogs/HP-Catalog-1983.pdf#page=587) | 1983 |
 
-Replayed 999 Nonpareil reference cases; all results, statuses and flag 9
-match. A further 43,173 differential calculations against the compiled
-v0.11 library matched exactly (all modes, sign, full exponent range,
-random mantissas and sticky flags). These are compatibility tests, not
-new independent Nonpareil runs nor exhaustive correctness proofs.
-Run make test. Optional version comparison:
-    python3 tests/test_trig_compat.py /path/to/v0.11/libhpcore.so
+Further architectural references include the [HP-41 Advanced Software Development Tools Programming Manual](https://literature.hpcalc.org/community/hp41-adv-software-dev.pdf#page=50) and the [HP-41 ProtoSYSTEM Owner's Manual](https://literature.hpcalc.org/community/hp41-protosystem.pdf#page=15).
 
-## v0.13 — ROM commentary across the entire real arithmetic core
+## Acknowledgments
 
-Extends the v0.12 trig documentation convention to all existing mathematical
-kernels, including their common decimal primitives. Each ROM-related stage
-contains an assembly excerpt decoded directly from the user-supplied dump,
-with addresses, opcode words and mnemonic. Two-word instructions are
-displayed on one line. Native API adapters are explicitly identified; ISA
-examples are not claimed as original callable subroutines. See
-reference/rom-comments/README.md for the source map and verification.
+Voyager Core is first and foremost a tribute to the Hewlett-Packard mathematicians, hardware designers, firmware engineers, documentation authors and test engineers of the 1970s and 1980s.
 
-Executable source is unchanged relative to v0.12. All nine default
-regression scripts passed, replaying retained Nonpareil references and
-independent numeric tests. Release builds with assertions disabled
-(-DNDEBUG) are byte-identical.
+Special recognition goes to **David S. Cochran** and **William E. Egbert**, whose published work offers a window into the numerical ingenuity of that era. Their names are cited for their documented contributions; this project does not attempt to assign authorship of individual HP-15C ROM routines without evidence.
+
+Thanks also to Eric L. Smith and the Nonpareil contributors, the calculator preservation community, and the archives that keep original technical literature accessible.
+
+The best way to honor those engineers is not simply to remember their machines, but to study their decisions with care, document what we can verify, and keep their ideas understandable to the next generation.
+
+## License and provenance
+
+The [MIT license](LICENSE) applies only to original material explicitly covered by the scope in [NOTICE.md](NOTICE.md). It is **not** a blanket license for the repository.
+
+HP firmware excerpts, translations of protected expression, Nonpareil-related assets and components pending provenance review are excluded from that grant. See [THIRD_PARTY.md](THIRD_PARTY.md) for additional information. Historical snapshots remain available, but their public presence does not establish permission to redistribute protected third-party works.
+
+Voyager Core is an independent research project, not affiliated with or endorsed by Hewlett-Packard.
+
+---
+
+*Preserve the ideas. Understand the algorithms. Carry the engineering forward.*
