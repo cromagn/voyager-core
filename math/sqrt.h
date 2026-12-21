@@ -18,6 +18,8 @@ typedef enum { HP_SQRT_OK, HP_SQRT_DOMAIN, HP_SQRT_INVALID } hp_sqrt_status;
    where original routine preserves it. return_pc is an observer label,
    not a native stack address. */
 hp_sqrt_status hp_sqrt_rom(nut_state *s,hp_sqrt_observer observer,void *context,unsigned return_pc);
+/* Internal prepared entry 0FA6: A sign/exponent, B mantissa. */
+hp_sqrt_status hp_sqrt_prepared(nut_state *s,hp_sqrt_observer observer,void *context,unsigned return_pc);
 /* Pure real interface, independent of calculator/UI state. On failure
    leaves output unchanged; HP_SQRT_DOMAIN corresponds to Error 0. */
 hp_sqrt_status hp_sqrt_real(nut_word x,nut_word *out);

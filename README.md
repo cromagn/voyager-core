@@ -395,3 +395,18 @@ For y^x, native parameters replace the stack and RAM handoff; real-mode
 sign/parity/domain tests are performed on the packed input. Native
 return/status behavior remains the same as the prior calculator API.
 See reference/power/README.md for the reconstruction and test scope.
+
+## v0.11 — real SIN, COS, TAN
+
+New public calculator functions, in the same packed BCD format:
+    hp_calc_sin(x, HP_ANGLE_DEG, &flags, &result);
+    hp_calc_cos(x, HP_ANGLE_RAD, &flags, &result);
+    hp_calc_tan(x, HP_ANGLE_GRAD, &flags, &result);
+
+All three angle modes, real input, native C99. No binary floating point
+or libm in the arithmetic core. The first native trig lift uses explicit
+C control flow and shares the existing structured arithmetic kernels;
+the remaining trig-specific loops are still labelled by ROM address.
+See reference/trig/README.md for the original HP paper, address mapping,
+reproduction steps and limitations. 999/999 captured Nonpareil results,
+statuses and flag 9 agree. Regression: make test.

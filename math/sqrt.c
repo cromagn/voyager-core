@@ -55,6 +55,11 @@ hp_sqrt_status hp_sqrt_rom(nut_state *s,hp_sqrt_observer observer,void *context,
     OBS(0FA3);nut_copy(s,&s->b,0,NUT_W);
     OBS(0FA4);nut_exchange(s,&s->b,&s->c,NUT_M);
     OBS(0FA5);nut_exchange(s,&s->a,&s->c,NUT_W);
+#undef OBS
+    return hp_sqrt_prepared(s,observer,context,return_pc);
+}
+hp_sqrt_status hp_sqrt_prepared(nut_state *s,hp_sqrt_observer observer,void *context,unsigned return_pc){
+#define OBS(pc) do{if(observer)observer(0x##pc,s,context);}while(0)
     OBS(0FA6);nut_add(s,&s->a,s->a,0,NUT_S,true);
     OBS(0FA7);bool negative=s->carry;s->carry=false;
     if(negative){

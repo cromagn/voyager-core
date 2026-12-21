@@ -7,4 +7,5 @@
 #include "math/addsub.h"
 #include "math/range.h"
 #include "math/trans.h"
+#include "math/trig.h"
 #endif
