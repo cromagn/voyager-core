@@ -1,5 +1,7 @@
 # HP Core 0.13 — native BCD real arithmetic
 
+> **Licensing:** MIT applies only to the original components specified in [NOTICE.md](NOTICE.md). HP-derived and third-party material is excluded; see [THIRD_PARTY.md](THIRD_PARTY.md). The repository is not wholly MIT-licensed.
+
 **Release 0.13:** ROM assembly annotations for all existing real arithmetic kernels; no executable changes. Run `make test` from this directory.
 Independent native C99 arithmetic library for the HP Voyager project.
 Based on documentation, the user's supplied HP-15C ROM disassembly,
