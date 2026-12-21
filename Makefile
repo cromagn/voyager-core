@@ -3,10 +3,11 @@ CFLAGS ?= -O2 -std=c99 -Wall -Wextra -Werror
 PYTHON ?= python3
 .PHONY: all test clean
 all: libhpcore.so
-libhpcore.so: nut/nut.c nut/nut.h math/sqrt.c math/sqrt.h math/real.c math/real.h
-	$(CC) $(CFLAGS) -fPIC -shared nut/nut.c math/sqrt.c math/real.c -o $@
+libhpcore.so: nut/nut.c nut/alu.c nut/nut.h math/sqrt.c math/sqrt.h math/real.c math/real.h
+	$(CC) $(CFLAGS) -fPIC -shared nut/nut.c nut/alu.c math/sqrt.c math/real.c -o $@
 test: libhpcore.so
 	$(PYTHON) tests/test_core.py
+	$(PYTHON) tests/test_alu.py
 	$(PYTHON) tests/test_real.py
 clean:
 	rm -f libhpcore.so

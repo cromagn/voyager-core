@@ -1,9 +1,51 @@
-# HP Core 0.2 — Real numeric format and complete SQRT routine
+# HP Core 0.3 — Native NUT ALU, real format and SQRT
 
 Independent native C99 arithmetic library for the HP Voyager project.
 Based on documentation, the user's supplied HP-15C ROM disassembly,
 captured original firmware execution traces, and historical HP mathematics.
 Not an instruction-fetch emulator and not full calculator firmware.
+
+
+## Native ALU (new in v0.3)
+
+The original v0.2 primitives remain unchanged. The new `nut/alu.c`
+implements all 32 class-2 operations through two interfaces:
+
+    nut_alu(&state, NUT_C_INC, NUT_W);
+    nut_alu_opcode(&state, 0x22e);
+
+The second API optionally decodes original 10-bit instruction words;
+it is not a CPU emulator or a requirement for writing structured C math.
+The class-2 encoding is (operation << 5) | (field << 2) | 2.
+In addition it supports SETDEC, SETHEX, whole-word AND/OR and RCR.
+
+The representation is a uint64_t with only the low 56 bits used (14
+packed nibbles). Hex/decimal mode changes the arithmetic radix without
+converting register contents. Carry is local to the result: overflow for
+addition, borrow for subtraction, or the Boolean result of a test.
+For an invalid operation, field, pointer or noncanonical decimal
+arithmetic operand, the new checked entry points return false and leave
+the state unchanged. Non-arithmetic bit operations do not require BCD data.
+
+Tests: 142,464 independently evaluated class-2 cases spanning all 256
+encodings in each radix, including exhaustive single-nibble operand
+pairs; 20,000 logical, rotate and mode cases; negative API tests.
+All pre-existing regression tests also pass, including the recorded
+Nonpareil SQRT traces. The new ALU tests use a separate Python integer
+oracle, not a fresh differential run against Nonpareil. Full behavior
+on A-F digits in decimal arithmetic, undocumented silicon quirks,
+instruction timing, previous-carry pipeline semantics, peripherals and
+the CPU execution loop are outside the current fidelity claim.
+Unsigned/signed interpretation and 64-bit HP-16C operations belong
+in a future layer above this 56-bit ALU.
+
+Reference: NUT opcode tables and fields, based on Nonpareil:
+https://kerouanton.github.io/hp-voyager-internals/hp15c/instruction-set.html
+
+Standalone demo (no math library, no emulator):
+
+    cc -std=c99 -I nut nut/nut.c nut/alu.c examples/alu_demo.c -o alu_demo
+    ./alu_demo
 
 ## Design (retained from v0.1)
 
@@ -75,7 +117,7 @@ On Linux with a C99 compiler, make, Python 3 (standard library only):
 
     make test
 
-Embedded compilation uses nut/nut.c, math/real.c and math/sqrt.c.
+Embedded compilation uses nut/nut.c, nut/alu.c, math/real.c and math/sqrt.c.
 No libm, heap allocation, or emulator required by the library.
 The test harness uses Linux shared library/Python ctypes.
 
