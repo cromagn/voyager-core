@@ -6,7 +6,7 @@
 
 *Dedicated to the engineers who made extraordinary mathematics possible on extraordinarily modest hardware.*
 
-**[Illustrated algorithm guide](docs/algorithms/README.md)** · [35 numerical examples](docs/algorithms/examples.md) · [Square-root register trace](docs/algorithms/sqrt2.txt)
+**[Inside the NUT processor](docs/nut/README.md)** · **[Illustrated algorithm guide](docs/algorithms/README.md)** · [35 numerical examples](docs/algorithms/examples.md) · [Square-root register trace](docs/algorithms/sqrt2.txt)
 
 [Project philosophy](#why-voyager-core) · [Architecture](#architecture) · [Current capabilities](#current-capabilities) · [Validation](#validation) · [Getting started](#getting-started) · [Historical references](#historical-references)
 

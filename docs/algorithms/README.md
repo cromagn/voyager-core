@@ -1,7 +1,7 @@
 # Inside Voyager Core
 ## How the HP-15C real algorithms work, digit by digit
 
-**Edition 0.15** · [Source baseline](https://github.com/cromagn/voyager-core/tree/8919cc8dae992ef74bfe1605f76c4e0113f57eb4) · [35 native examples](examples.md) · [Register trace](sqrt2.txt) · [Rebuild the figures](#reproduction)
+**Edition 0.15** · [NUT processor architecture](../nut/README.md) · [Source baseline](https://github.com/cromagn/voyager-core/tree/8919cc8dae992ef74bfe1605f76c4e0113f57eb4) · [35 native examples](examples.md) · [Register trace](sqrt2.txt) · [Rebuild the figures](#reproduction)
 
 How does a calculator take a square root when its arithmetic unit can only add, subtract, compare and move digits? Start with [the square-root loop](#square-root). For the precision story, compare [powers](#powers) with [hyperbolic functions](#hyperbolic-functions). For implementation work, start with [the decimal machine](#the-decimal-machine).
 

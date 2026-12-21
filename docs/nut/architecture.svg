@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="826" viewBox="0 0 1120 826"><title>NUT  /  Inside a serial calculator CPU</title><desc>Functional architecture   •   HP-15C system context   •   Arrows show selected information flows</desc>
+<rect x="0" y="0" width="1120" height="826" rx="0" fill="#f8fafb" stroke="none" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="36" y="48" font-size="31" fill="#142f46" font-weight="700" text-anchor="start">NUT  /  Inside a serial calculator CPU</text>
+<text font-family="DejaVu Sans" x="36" y="80" font-size="18" fill="#435f71" font-weight="400" text-anchor="start">Functional architecture   •   HP-15C system context   •   Arrows show selected information flows</text>
+<rect x="33" y="111" width="1054" height="470" rx="16" fill="#eaf0f5" stroke="#142f46" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="57" y="146" font-size="17" fill="#142f46" font-weight="700" text-anchor="start">CPU   /   CONTROL</text>
+<text font-family="DejaVu Sans" x="588" y="146" font-size="17" fill="#006e68" font-weight="700" text-anchor="start">CPU   /   DATA PATH</text>
+<rect x="57" y="168" width="216" height="83" rx="10" fill="white" stroke="#142f46" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="165.0" y="202" font-size="20" fill="#142f46" font-weight="700" text-anchor="middle">Sequencer</text>
+<text font-family="DejaVu Sans" x="165.0" y="230" font-size="16" fill="#435f71" font-weight="400" text-anchor="middle">PC 16  ·  4 × 16 returns</text>
+<rect x="323" y="168" width="216" height="83" rx="10" fill="white" stroke="#142f46" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="431.0" y="202" font-size="20" fill="#142f46" font-weight="700" text-anchor="middle">Decoder</text>
+<text font-family="DejaVu Sans" x="431.0" y="230" font-size="16" fill="#435f71" font-weight="400" text-anchor="middle">10-bit ROM word</text>
+<rect x="57" y="308" width="216" height="83" rx="10" fill="white" stroke="#142f46" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="165.0" y="342" font-size="20" fill="#142f46" font-weight="700" text-anchor="middle">Test logic</text>
+<text font-family="DejaVu Sans" x="165.0" y="370" font-size="16" fill="#435f71" font-weight="400" text-anchor="middle">Status  ·  key  ·  carry</text>
+<rect x="323" y="308" width="216" height="83" rx="10" fill="white" stroke="#142f46" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="431.0" y="342" font-size="20" fill="#142f46" font-weight="700" text-anchor="middle">Field select</text>
+<text font-family="DejaVu Sans" x="431.0" y="370" font-size="16" fill="#435f71" font-weight="400" text-anchor="middle">P / Q  ·  digit mask</text>
+<rect x="57" y="460" width="216" height="83" rx="10" fill="white" stroke="#142f46" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="165.0" y="494" font-size="20" fill="#142f46" font-weight="700" text-anchor="middle">Keyboard</text>
+<text font-family="DejaVu Sans" x="165.0" y="522" font-size="16" fill="#435f71" font-weight="400" text-anchor="middle">Scan and wake</text>
+<rect x="323" y="460" width="216" height="83" rx="10" fill="white" stroke="#142f46" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="431.0" y="494" font-size="20" fill="#142f46" font-weight="700" text-anchor="middle">Timing &amp; power</text>
+<text font-family="DejaVu Sans" x="431.0" y="522" font-size="16" fill="#435f71" font-weight="400" text-anchor="middle">Clock phases  ·  SYNC</text>
+<rect x="588" y="168" width="232" height="83" rx="10" fill="white" stroke="#006e68" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="704.0" y="202" font-size="20" fill="#006e68" font-weight="700" text-anchor="middle">Working words</text>
+<text font-family="DejaVu Sans" x="704.0" y="230" font-size="16" fill="#435f71" font-weight="400" text-anchor="middle">A, B, C  ·  56 bits each</text>
+<rect x="863" y="168" width="197" height="83" rx="10" fill="white" stroke="#006e68" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="961.5" y="202" font-size="20" fill="#006e68" font-weight="700" text-anchor="middle">Scratch</text>
+<text font-family="DejaVu Sans" x="961.5" y="230" font-size="16" fill="#435f71" font-weight="400" text-anchor="middle">M, N  ·  G</text>
+<rect x="588" y="308" width="232" height="83" rx="10" fill="white" stroke="#006e68" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="704.0" y="342" font-size="20" fill="#006e68" font-weight="700" text-anchor="middle">Serial ALU</text>
+<text font-family="DejaVu Sans" x="704.0" y="370" font-size="16" fill="#435f71" font-weight="400" text-anchor="middle">BCD / HEX  ·  shift</text>
+<rect x="863" y="308" width="197" height="83" rx="10" fill="white" stroke="#006e68" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="961.5" y="342" font-size="20" fill="#006e68" font-weight="700" text-anchor="middle">Condition</text>
+<text font-family="DejaVu Sans" x="961.5" y="370" font-size="16" fill="#435f71" font-weight="400" text-anchor="middle">Carry or borrow</text>
+<rect x="701" y="460" width="307" height="83" rx="10" fill="white" stroke="#006e68" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="854.5" y="494" font-size="20" fill="#006e68" font-weight="700" text-anchor="middle">Data transfer</text>
+<text font-family="DejaVu Sans" x="854.5" y="522" font-size="16" fill="#435f71" font-weight="400" text-anchor="middle">C register  ·  read / write</text>
+<polyline points="273,209 323,209" stroke="#142f46" fill="none" stroke-width="2.5"/>
+<path d="M0 0 L-11 -5 L-11 5 Z" fill="#142f46" transform="translate(323 209) rotate(0.0)"/>
+<polyline points="165,308 165,251" stroke="#142f46" fill="none" stroke-width="2.5"/>
+<path d="M0 0 L-11 -5 L-11 5 Z" fill="#142f46" transform="translate(165 251) rotate(-90.0)"/>
+<polyline points="431,251 431,308" stroke="#142f46" fill="none" stroke-width="2.5"/>
+<path d="M0 0 L-11 -5 L-11 5 Z" fill="#142f46" transform="translate(431 308) rotate(90.0)"/>
+<polyline points="165,460 165,391" stroke="#142f46" fill="none" stroke-width="2.5"/>
+<path d="M0 0 L-11 -5 L-11 5 Z" fill="#142f46" transform="translate(165 391) rotate(-90.0)"/>
+<polyline points="539,350 588,350" stroke="#142f46" fill="none" stroke-width="2.5"/>
+<path d="M0 0 L-11 -5 L-11 5 Z" fill="#142f46" transform="translate(588 350) rotate(0.0)"/>
+<polyline points="820,209 863,209" stroke="#006e68" fill="none" stroke-width="2.5"/>
+<polyline points="677,251 677,308" stroke="#006e68" fill="none" stroke-width="2.5"/>
+<path d="M0 0 L-11 -5 L-11 5 Z" fill="#006e68" transform="translate(677 308) rotate(90.0)"/>
+<polyline points="735,308 735,251" stroke="#006e68" fill="none" stroke-width="2.5"/>
+<path d="M0 0 L-11 -5 L-11 5 Z" fill="#006e68" transform="translate(735 251) rotate(-90.0)"/>
+<polyline points="820,350 863,350" stroke="#006e68" fill="none" stroke-width="2.5"/>
+<path d="M0 0 L-11 -5 L-11 5 Z" fill="#006e68" transform="translate(863 350) rotate(0.0)"/>
+<polyline points="961,391 961,421 165,421 165,391" stroke="#006e68" fill="none" stroke-width="2.5"/>
+<path d="M0 0 L-11 -5 L-11 5 Z" fill="#006e68" transform="translate(165 391) rotate(-90.0)"/>
+<text font-family="DejaVu Sans" x="547" y="414" font-size="15" fill="#006e68" font-weight="700" text-anchor="middle">branch feedback</text>
+<polyline points="820,228 841,228 841,444 854,444 854,460" stroke="#006e68" fill="none" stroke-width="2.5"/>
+<polyline points="57,209 45,209 45,614 158,614 158,672" stroke="#9c481e" fill="none" stroke-width="2.5"/>
+<path d="M0 0 L-11 -5 L-11 5 Z" fill="#9c481e" transform="translate(158 672) rotate(90.0)"/>
+<polyline points="221,672 221,632 298,632 298,278 370,278 370,251" stroke="#9c481e" fill="none" stroke-width="2.5"/>
+<path d="M0 0 L-11 -5 L-11 5 Z" fill="#9c481e" transform="translate(370 251) rotate(-90.0)"/>
+<polyline points="431,543 431,672" stroke="#9c481e" fill="none" stroke-width="2.5"/>
+<path d="M0 0 L-11 -5 L-11 5 Z" fill="#9c481e" transform="translate(431 672) rotate(90.0)"/>
+<polyline points="854,543 854,672" stroke="#9c481e" fill="none" stroke-width="2.5"/>
+<text font-family="DejaVu Sans" x="65" y="604" font-size="17" fill="#9c481e" font-weight="700" text-anchor="start">ISA</text>
+<text font-family="DejaVu Sans" x="241" y="603" font-size="17" fill="#9c481e" font-weight="700" text-anchor="start">ISA</text>
+<text font-family="DejaVu Sans" x="446" y="618" font-size="17" fill="#9c481e" font-weight="700" text-anchor="start">φ1  φ2  SYNC</text>
+<text font-family="DejaVu Sans" x="868" y="618" font-size="17" fill="#9c481e" font-weight="700" text-anchor="start">DATA</text>
+<rect x="33" y="651" width="1054" height="136" rx="10" fill="#fff0e6" stroke="#9c481e" stroke-width="2"/>
+<rect x="57" y="672" width="263" height="83" rx="10" fill="white" stroke="#9c481e" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="188.5" y="706" font-size="20" fill="#9c481e" font-weight="700" text-anchor="middle">Firmware ROM</text>
+<text font-family="DejaVu Sans" x="188.5" y="734" font-size="16" fill="#435f71" font-weight="400" text-anchor="middle">16-bit address  /  10-bit word</text>
+<rect x="347" y="672" width="268" height="83" rx="10" fill="white" stroke="#9c481e" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="481.0" y="706" font-size="20" fill="#9c481e" font-weight="700" text-anchor="middle">System timing</text>
+<text font-family="DejaVu Sans" x="481.0" y="734" font-size="16" fill="#435f71" font-weight="400" text-anchor="middle">Shared by companion logic</text>
+<rect x="642" y="672" width="418" height="83" rx="10" fill="white" stroke="#9c481e" stroke-width="2"/>
+<text font-family="DejaVu Sans" x="851.0" y="706" font-size="20" fill="#9c481e" font-weight="700" text-anchor="middle">RAM and LCD interface</text>
+<text font-family="DejaVu Sans" x="851.0" y="734" font-size="16" fill="#435f71" font-weight="400" text-anchor="middle">Data registers  ·  firmware-managed RPN stack</text>
+<text font-family="DejaVu Sans" x="36" y="813" font-size="16" fill="#435f71" font-weight="400" text-anchor="start">Logical blocks only. The number of physical packages depends on the hardware revision.</text>
+</svg>
