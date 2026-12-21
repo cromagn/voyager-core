@@ -324,3 +324,23 @@ across calls; hp_calc_clear_flag9() clears it.
 See reference/range/README.md for ROM analysis and validation scope.
 278 live Nonpareil inputs, 2,586 matching states, 15,984 independent
 raw range combinations; full regression via make test.
+
+## v0.8 — real natural logarithm and exponential
+
+New: math/trans.c, math/trans.h and generated math/trans_lift.inc.
+The build now includes math/trans.c; no libm required. Native C static
+control-flow lift of the real numerical ROM regions (1181 EXP, 12BD LN).
+The shared logarithm weight accumulation loop is hand-structured.
+A full high-level refactor of the remaining kernels is still pending.
+See reference/transcendental/README.md for the original HP algorithm,
+ROM address mapping, exact BCD constants and reproduction instructions.
+
+    hp_calc_flags flags = {0};
+    nut_word x, result;
+    hp_real_encode((hp_real_parts){2000000000, 0, false}, &x);
+    hp_calc_ln(x, &flags, &result);  /* 0.6931471806 */
+    hp_calc_exp(x, &flags, &result); /* 7.389056099 */
+
+696 live Nonpareil operations, 507,783 matching numeric snapshots;
+6,843 independent Decimal checks. Existing range/error/flag policies
+retained. Replay and regression with make test.

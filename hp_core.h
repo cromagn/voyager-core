@@ -6,4 +6,5 @@
 #include "math/muldiv.h"
 #include "math/addsub.h"
 #include "math/range.h"
+#include "math/trans.h"
 #endif
