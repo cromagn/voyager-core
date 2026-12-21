@@ -2,7 +2,7 @@
 #define HP_MULDIV_H
 #include "real.h"
 typedef void (*hp_md_observer)(unsigned pc,const nut_state *s,void *context);
-typedef enum {HP_MD_OK,HP_MD_DIVZERO,HP_MD_INVALID,HP_MD_OVERFLOW,HP_MD_UNDERFLOW} hp_md_status;
+typedef enum {HP_MD_OK,HP_MD_DIVZERO,HP_MD_INVALID,HP_MD_OVERFLOW,HP_MD_UNDERFLOW,HP_MD_DOMAIN} hp_md_status;
 /* Prepared real operands A=Y, C=X. Numeric core only; no RPN stack,
    complex/matrix dispatch, overflow/underflow policy or UI. */
 hp_md_status hp_mul_rom(nut_state *s,hp_md_observer observer,void *context);

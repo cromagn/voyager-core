@@ -294,3 +294,33 @@ scope. No performance work was attempted in v0.2.
   https://literature.hpcalc.org/community/hp41-protosystem.pdf#page=15
 
 Next: investigate the transcendental routines, preserving decimal precision and rounding.
+
+## v0.7 — HP-15C range checker and persistent overflow flag
+
+New: math/range.c and math/range.h. Original range routine 1159–116F
+uses BCD ALU primitives. No floating-point operations or CPU emulation
+are added. Public calculator-level functions hp_calc_add/sub/mul/div/sqrt
+apply the original range policy to the rounded numeric core result.
+A separate hp_calc_flags object (initialize with {0}) preserves flag 9
+across calls; hp_calc_clear_flag9() clears it.
+
+- Overflow: output saturated to +/-9.999999999e99, flag9 set, status
+  HP_MD_OVERFLOW. Underflow: output canonical zero, flag9 unchanged,
+  status HP_MD_UNDERFLOW. Normal operation leaves flag9 unchanged.
+- Domain or divide-by-zero: no change to output or flag, return
+  HP_MD_DOMAIN or HP_MD_DIVZERO. Invalid arguments: HP_MD_INVALID.
+- Old hp_*_real functions retain previous computational API semantics
+  (range failures leave output unchanged). Existing ABI unchanged;
+  HP_MD_DOMAIN appended to the status enum for the new calculator API.
+- Build embedded programs with math/range.c in addition to earlier files.
+
+    hp_calc_flags flags = {0};
+    nut_word a, b, result;
+    hp_real_encode((hp_real_parts){1000000000, 99, false}, &a);
+    hp_real_encode((hp_real_parts){1000000000, 1, false}, &b);
+    hp_md_status status = hp_calc_mul(a, b, &flags, &result);
+    /* status=HP_MD_OVERFLOW, result=0x09999999999099, flags.flag9=true */
+
+See reference/range/README.md for ROM analysis and validation scope.
+278 live Nonpareil inputs, 2,586 matching states, 15,984 independent
+raw range combinations; full regression via make test.

@@ -1,0 +1,86 @@
+#include "range.h"
+#include "addsub.h"
+#include "sqrt.h"
+
+#define OBS(pc) do {if(observer)observer(0x##pc,s,context);} while(0)
+#define AL(pc,op,f) do {OBS(pc);nut_alu(s,NUT_##op,NUT_##f);} while(0)
+#define BR(pc,v) OBS(pc);bool v=s->carry;s->carry=false
+
+hp_md_status hp_range_rom(nut_state *s,bool *s0,hp_md_observer observer,void *context){
+    if(!s||!s0||s->select_q||s->p>13||s->q>13||
+       ((s->a|s->b|s->m|s->n)&~NUT_MASK)||!nut_is_bcd(s->c)||
+       (nut_digit(s->c,13)!=0&&nut_digit(s->c,13)!=9)||
+       (s->c&0xfff)==0x500||
+       ((s->c&UINT64_C(0x0ffffffffff000))&&!nut_digit(s->c,12)))
+        return HP_MD_INVALID;
+    AL(1159,C_NONZERO,M);
+    BR(115A,nz);
+    if(!nz){AL(115B,C_ZERO,W);}
+    OBS(115C);nut_set_decimal(s,true);
+    OBS(115D);nut_set_pt(s,12);
+    AL(115E,C_NONZERO,XS);
+    BR(115F,nonzero_hundreds);
+    if(!nonzero_hundreds){OBS(1164);s->carry=false;return HP_MD_OK;}
+    AL(1160,C_NEG,X);
+    AL(1161,C_NONZERO,XS);
+    BR(1162,outside);
+    if(!outside){
+        AL(1163,C_NEG,X);
+        OBS(1164);s->carry=false;return HP_MD_OK;
+    }
+    AL(1165,C_DOUBLE,XS);
+    BR(1166,positive_overflow);
+    if(!positive_overflow){
+        AL(1167,C_ZERO,W);
+        OBS(1168);s->carry=false;
+    }else{
+        /* WP covers digits 0..12, preserving original sign in digit 13. */
+        AL(1169,C_ZERO,WP);
+        AL(116A,C_DEC,WP);
+        AL(116B,C_ZERO,XS);
+        OBS(116C);*s0=true;s->carry=false;
+        OBS(116D);nut_dec_pt(s);
+    }
+    OBS(116E);nut_dec_pt(s);
+    OBS(116F);s->carry=false;
+    return positive_overflow?HP_MD_OVERFLOW:HP_MD_UNDERFLOW;
+}
+#undef OBS
+#undef BR
+#undef AL
+
+hp_md_status hp_range_apply(nut_word raw,hp_calc_flags *flags,nut_word *out){
+    if(!flags||!out)return HP_MD_INVALID;
+    nut_state s;nut_reset(&s);s.decimal=true;s.c=raw;
+    bool s0=false;
+    hp_md_status r=hp_range_rom(&s,&s0,0,0);
+    if(r==HP_MD_INVALID)return r;
+    if(s0)flags->flag9=true;
+    *out=s.c;
+    return r;
+}
+static hp_md_status calculate(nut_word y,nut_word x,hp_calc_flags *flags,nut_word *out,int op){
+    hp_real_parts a,b;
+    if(!flags||!out||!hp_real_decode(y,&a)||!hp_real_decode(x,&b))return HP_MD_INVALID;
+    if(op==3&&!b.mantissa)return HP_MD_DIVZERO;
+    nut_state s;nut_reset(&s);s.decimal=true;s.a=y;s.c=x;
+    hp_md_status r;
+    switch(op){
+    case 0:case 1:r=hp_addsub_rom(&s,op==1,0,0);break;
+    case 2:r=hp_mul_rom(&s,0,0);break;
+    default:r=hp_div_rom(&s,0,0);break;
+    }
+    return r==HP_MD_OK?hp_range_apply(s.c,flags,out):r;
+}
+hp_md_status hp_calc_add(nut_word y,nut_word x,hp_calc_flags *f,nut_word *o){return calculate(y,x,f,o,0);}
+hp_md_status hp_calc_sub(nut_word y,nut_word x,hp_calc_flags *f,nut_word *o){return calculate(y,x,f,o,1);}
+hp_md_status hp_calc_mul(nut_word y,nut_word x,hp_calc_flags *f,nut_word *o){return calculate(y,x,f,o,2);}
+hp_md_status hp_calc_div(nut_word y,nut_word x,hp_calc_flags *f,nut_word *o){return calculate(y,x,f,o,3);}
+hp_md_status hp_calc_sqrt(nut_word x,hp_calc_flags *f,nut_word *o){
+    if(!f||!o)return HP_MD_INVALID;
+    nut_word raw;
+    hp_sqrt_status r=hp_sqrt_real(x,&raw);
+    if(r==HP_SQRT_DOMAIN)return HP_MD_DOMAIN;
+    return r==HP_SQRT_OK?hp_range_apply(raw,f,o):HP_MD_INVALID;
+}
+void hp_calc_clear_flag9(hp_calc_flags *flags){if(flags)flags->flag9=false;}

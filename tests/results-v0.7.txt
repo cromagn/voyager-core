@@ -1,0 +1,52 @@
+python3 tests/test_core.py
+Fields: 3136 pointer/field combinations, PASS; LC/pointer: 1176 cases, PASS
+Arithmetic / shift / copy / exchange / tests: 100000 randomized scenarios x 10 checks, PASS
+Packing: 10003 round trips + invalid values, PASS
+SQRT: 20016 normalized inputs; exact integer reference for raw 13 digits and rounded 10 digits, PASS
+sqrt0.02.csv: 243 snapshots match
+sqrt0.25.csv: 132 snapshots match
+sqrt10.csv: 282 snapshots match
+sqrt12345.csv: 225 snapshots match
+sqrt2.csv: 243 snapshots match
+sqrt20.csv: 330 snapshots match
+sqrt4.csv: 123 snapshots match
+sqrt9.csv: 126 snapshots match
+sqrt99.csv: 336 snapshots match
+ROM trace comparison: 9 inputs, 2040 snapshots, zero mismatches
+python3 tests/test_alu.py
+ALU: all 256 class-2 encodings in both bases; 142464 independent oracle cases, PASS
+Logical/rotate/mode: 20000 cases, PASS
+Invalid encoding/state rejection; untouched outside fields, PASS
+python3 tests/test_real.py
+sqrt0.02.csv: 292 snapshots, final C=01414213562999, status=0
+sqrt0.25.csv: 180 snapshots, final C=05000000000999, status=0
+sqrt0.csv: 25 snapshots, final C=00000000000000, status=0
+sqrt10.csv: 326 snapshots, final C=03162277660000, status=0
+sqrt12345.csv: 270 snapshots, final C=01111080555002, status=0
+sqrt2-.csv: 9 snapshots, final C=02FFFFFFFFF3A3, status=1
+sqrt2.csv: 288 snapshots, final C=01414213562000, status=0
+sqrt20.csv: 376 snapshots, final C=04472135955000, status=0
+sqrt4.csv: 168 snapshots, final C=02000000000000, status=0
+sqrt9.csv: 171 snapshots, final C=03000000000000, status=0
+sqrt99.csv: 380 snapshots, final C=09949874371000, status=0
+Full routine trace: 11 inputs, 2485 snapshots, zero mismatches
+Complete SQRT: 31592 valid positive cases, all 199 exponents; rounded up 15520, down/exact 16072, PASS
+Domain/error interface: 398 negative inputs, zero, 5 invalid encodings, PASS
+python3 tests/test_muldiv.py
+Replayed actual Nonpareil 17: 148 instruction snapshots, result 04080000000002
+Replayed actual Nonpareil 12: 296 instruction snapshots, result 03529411765999
+Integrated replay: 444 instruction snapshots, plus final states, zero mismatches
+Recorded Nonpareil results: 238 packed results identical (including unbounded exponent kernel)
+Independent decimal oracle: {('MUL', 4): 2677, ('DIV', 0): 16698, ('MUL', 0): 16890, ('DIV', 4): 2737, ('DIV', 3): 2730, ('MUL', 3): 2798, ('DIV', 1): 200}
+Numerical differences: 0 []
+Invalid encodings, null output and unchanged output on errors: PASS
+python3 tests/test_addsub.py
+REPLAY {'15_cases': 203, '15_states': 34738, '14_cases': 203, '14_states': 35447}
+Independent decimal oracle: {('ADD', 0): 26598, ('SUB', 0): 26592, ('ADD', 4): 9, ('SUB', 4): 18, ('ADD', 3): 6, ('SUB', 3): 3} differences 0
+First differences []
+Invalid encodings, null output and unchanged output on errors: PASS
+python3 tests/test_range.py
+REPLAY {'0': 242, 'states': 2586, '3': 19, '4': 17}
+EXHAUSTIVE 15984 raw exponent/sign/mantissa/flag combinations; sticky flag and error checks OK
+
+LIVE Nonpareil: 242 normal, 19 overflow, 17 underflow; 2586 snapshots, 0 mismatches.
