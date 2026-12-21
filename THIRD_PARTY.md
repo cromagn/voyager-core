@@ -25,6 +25,8 @@ Primary historical references include:
   Hewlett-Packard Journal, June 1972.
 - William E. Egbert, "Personal Calculator Algorithms II: Trigonometric
   Functions", Hewlett-Packard Journal, June 1977, pp. 17–20.
+- William E. Egbert, "Personal Calculator Algorithms III: Inverse Trigonometric
+  Functions", Hewlett-Packard Journal, November 1977, p. 22 onward.
 - William E. Egbert, "Personal Calculator Algorithms IV: Logarithmic
   Functions", Hewlett-Packard Journal, April 1978, p. 29 onward.
 

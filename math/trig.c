@@ -867,3 +867,380 @@ static hp_md_status calculate(nut_word x,hp_angle_mode mode,hp_calc_flags *f,nut
 hp_md_status hp_calc_sin(nut_word x,hp_angle_mode mode,hp_calc_flags *f,nut_word *out){return calculate(x,mode,f,out,(1u<<F_RATIO)|(1u<<F_SINCOS));}
 hp_md_status hp_calc_cos(nut_word x,hp_angle_mode mode,hp_calc_flags *f,nut_word *out){return calculate(x,mode,f,out,1u<<F_SINCOS);}
 hp_md_status hp_calc_tan(nut_word x,hp_angle_mode mode,hp_calc_flags *f,nut_word *out){return calculate(x,mode,f,out,0);}
+
+/* Inverse trigonometry: native structured reconstruction. Historical method:
+ * W. E. Egbert, HP Journal, November 1977, p.22 onward.
+ * The ROM first reduces magnitude, then performs decimal vector rotations,
+ * accumulating counts in M; the existing arctangent table is shared.
+ * F_RATIO is the complement-angle selection in the inverse path. */
+/* Original NUT ROM (user-supplied dump):
+ *   055B: 06E      AB EX W
+ *   055C: 0CE      C=B W
+ *   055D: 35C      PT= 12
+ *   055E: 05A      C=0 M
+ *   055F: 05E      C=0 S
+ *   0560: 226      C=C+1 X
+ *   0561: 2E6      ? C<>0 X
+ *   0562: 043      JNC 056A
+ *   0563: 23E      C=C+1 S
+ *   0564: 3D4      DEC PT
+ *   0565: 154      ? PT= 6
+ *   0566: 3D3      JNC 0560
+ *   0567: 0EE      BC EX W
+ *   0568: 2E1 016  ?NC GOTO 05B8
+ *   056A: 1D8      CM EX
+ *   056B: 04E      C=0 W
+ *   056C: 23E      C=C+1 S
+ *   056D: 3CE      C SR W
+ *   056E: 06B      JNC 057B
+ *   056F: 0AE      AC EX W
+ *   0570: 1D8      CM EX
+ *   0571: 222      C=C+1 P
+ *   0572: 11E      A=C S
+ *   0573: 1D8      CM EX
+ *   0574: 3AE      B SR W
+ *   0575: 3AE      B SR W
+ *   0576: 1BE      A=A-1 S
+ *   0577: 3EB      JNC 0574
+ *   0578: 01E      A=0 S
+ *   0579: 12E      A=A+B W
+ *   057A: 0AE      AC EX W
+ *   057B: 08E      B=A W
+ *   057C: 1CE      A=A-C W
+ *   057D: 393      JNC 056F
+ *   057E: 1D8      CM EX
+ *   057F: 23E      C=C+1 S
+ *   0580: 1D8      CM EX
+ *   0581: 06E      AB EX W
+ *   0582: 3EE      A SL W
+ *   0583: 3D4      DEC PT
+ *   0584: 154      ? PT= 6
+ *   0585: 3B3      JNC 057B
+ *   0586: 0EE      BC EX W
+ *   0587: 1D9 03C  ?NC GOSUB 0F76
+ *   0589: 06E      AB EX W
+ *   058A: 1D8      CM EX
+ *   058B: 046      C=0 X
+ *   058C: 29C      PT= 7
+ *   058D: 37D 014  ?NC GOSUB 05DF
+ *   058F: 0EE      BC EX W
+ *   0590: 013      JNC 0592
+ *   0591: 12E      A=A+B W
+ *   0592: 262      C=C-1 P
+ *   0593: 3F3      JNC 0591
+ *   0594: 38E      A SR W
+ *   0595: 042      C=0 P
+ *   0596: 2FA      ? C<>0 M
+ *   0597: 0F3      JNC 05B5
+ *   0598: 3DC      INC PT
+ *   0599: 3A3      JNC 058D
+ *   05B4: 3DC      INC PT
+ *   05B5: 266      C=C-1 X
+ *   05B6: 354      ? PT= 12
+ *   05B7: 3EB      JNC 05B4
+ */
+static hp_md_status inverse_vector(trig_ctx *t){
+    nut_state *s=t->s;
+    AL(AB_EX,W);AL(C_FROM_B,W);PT(12);AL(C_ZERO,M);AL(C_ZERO,S);
+    /* 055B–0568: align the fixed point; small arguments bypass rotations. */
+    for(;;){
+        AL(C_INC,X);AL(C_NONZERO,X);
+        if(!branch(s))break;
+        AL(C_INC,S);DECPT();
+        if(at_pt(s,6)){
+            AL(BC_EX,W);return HP_MD_OK;
+        }
+    }
+    /* 056A–0585: accept trial rotations until Y borrows, restore it,
+     * shift the residual and use the next smaller decimal rotation. */
+    CM();AL(C_ZERO,W);AL(C_INC,S);AL(C_SR,W);
+    for(;;){
+        for(;;){
+            AL(B_FROM_A,W);AL(A_SUB_C,W);
+            if(branch(s))break;
+            AL(AC_EX,W);CM();AL(C_INC,P);AL(A_FROM_C,S);CM();
+            do{
+                AL(B_SR,W);AL(B_SR,W);AL(A_DEC,S);
+            }while(!branch(s));
+            AL(A_ZERO,S);AL(A_ADD_B,W);AL(AC_EX,W);
+        }
+        CM();AL(C_INC,S);CM();AL(AB_EX,W);AL(A_SL,W);DECPT();
+        if(at_pt(s,6))break;
+    }
+    /* 0586–058A: divide residual and retrieve accumulated pseudo-quotient. */
+    AL(BC_EX,W);CALL(hp_rom_div_from_0f76(s,0,0));AL(AB_EX,W);CM();
+    /* 058B–05BA: use the same decimal arctangent weights as direct trig. */
+    AL(C_ZERO,X);PT(7);
+    for(;;){
+        CALL(load_arctan_weight(t));AL(BC_EX,W);
+        for(;;){
+            AL(C_DEC,P);if(branch(s))break;AL(A_ADD_B,W);
+        }
+        AL(A_SR,W);AL(C_ZERO,P);AL(C_NONZERO,M);
+        if(!branch(s))break;
+        nut_inc_pt(s);
+    }
+    for(;;){
+        AL(C_DEC,X);if(at_pt(s,12))break;nut_inc_pt(s);
+    }
+    return HP_MD_OK;
+}
+
+/* 05B8–05DE: normalize, optional complementary angle, convert radians
+ * without rounding the public result between intermediate operations. */
+/* Original NUT ROM (user-supplied dump):
+ *   05B8: 05E      C=0 S
+ *   05B9: 3FD 038  ?NC GOSUB 0EFF
+ *   05BB: 0CC      ? S=1 10
+ *   05BC: 03B      JNC 05C3
+ *   05BD: 2BE      C=-C-1 S
+ *   05BE: 0BE      AC EX S
+ *   05BF: 011 0A0  ?NC GOSUB 2804
+ *   05C1: 30D 040  ?NC GOSUB 10C3
+ *   05C3: 28C      ? S=1 7
+ *   05C4: 02B      JNC 05C9
+ *   05C5: 011 0A0  ?NC GOSUB 2804
+ *   05C7: 30D 040  ?NC GOSUB 10C3
+ *   05C9: 04C      ? S=1 4
+ *   05CA: 087      JC 05DA
+ *   05CB: 166      A=A+1 X
+ *   05CC: 166      A=A+1 X
+ *   05CD: 000      NOP
+ *   05CE: 011 0A0  ?NC GOSUB 2804
+ *   05D0: 18D 03C  ?NC GOSUB 0F63
+ *   05D2: 08C      ? S=1 5
+ *   05D3: 03F      JC 05DA
+ *   05D4: 04E      C=0 W
+ *   05D5: 35C      PT= 12
+ *   05D6: 266      C=C-1 X
+ *   05D7: 250      LC 9
+ *   05D8: 38D 038  ?NC GOSUB 0EE3
+ *   05DA: 14C      ? S=1 6
+ *   05DB: 01B      JNC 05DE
+ *   05DC: 2BE      C=-C-1 S
+ *   05DD: 11E      A=C S
+ *   05DE: 3E0      RTN
+ */
+static hp_md_status inverse_finish(trig_ctx *t){
+    nut_state *s=t->s;
+    AL(C_ZERO,S);hp_rom_normalize_mantissa(s,0,0);
+    if(flag(t,F_RATIO)){
+        AL(C_NEG_MINUS_ONE,S);AL(AC_EX,S);
+        CALL(prepare_pi_over_four(t));CALL(hp_rom_add_from_10c3(s,0,0));
+    }
+    if(flag(t,F_NEG_INPUT)){
+        CALL(prepare_pi_over_four(t));CALL(hp_rom_add_from_10c3(s,0,0));
+    }
+    if(!flag(t,F_RADIAN)){
+        AL(A_INC,X);AL(A_INC,X);
+        CALL(prepare_pi_over_four(t));CALL(trig_div_prepared(s));
+        if(!flag(t,F_NONDEG)){
+            AL(C_ZERO,W);PT(12);AL(C_DEC,X);LC(9);
+            CALL(hp_rom_mul_prepared(s,0,0));
+        }
+    }
+    if(flag(t,F_NEG_RESULT)){AL(C_NEG_MINUS_ONE,S);AL(A_FROM_C,S);}
+    return HP_MD_OK;
+}
+
+/* 052E–055A, 059A–059B, 05B2: prepare magnitude for inverse trig.
+ * Entry 0FDD sets S13; 2829 loads angle mode and clears sign flags.
+ * No calculator RAM or key dispatch is required for the native adapter. */
+/* Original NUT ROM (user-supplied dump):
+ *   1037: 04E      C=0 W
+ *   1038: 270      SEL RAM
+ *   1039: 0EE      BC EX W
+ *   103A: 1D8      CM EX
+ *   103B: 1F8      C=REG 7
+ *   103C: 11A      A=C M
+ *   103D: 09A      B=A M
+ *   103E: 3BA      B SR M
+ *   103F: 3BA      B SR M
+ *   1040: 3BA      B SR M
+ *   1041: 11C      PT= 8
+ *   1042: 0EA      BC EX WP
+ *   1043: 0E6      BC EX X
+ *   1044: 1E8      REG=C 7
+ *   1045: 138      C=REG 4
+ *   1046: 0EE      BC EX W
+ *   1047: 178      C=REG 5
+ *   1048: 128      REG=C 4
+ *   1049: 1B8      C=REG 6
+ *   104A: 168      REG=C 5
+ *   104B: 0BA      AC EX M
+ *   104C: 046      C=0 X
+ *   104D: 03C      RCR 3
+ *   104E: 0FE      BC EX S
+ *   104F: 1D8      CM EX
+ *   1050: 0EE      BC EX W
+ *   1051: 35C      PT= 12
+ *   1052: 3E0      RTN
+ */
+static hp_md_status inverse_pop(trig_ctx *t){
+    nut_state *s=t->s;
+    AL(C_ZERO,W);AL(BC_EX,W);CM();s->c=t->scratch[3];
+    nut_copy(s,&s->a,s->c,NUT_M);nut_copy(s,&s->b,s->a,NUT_M);
+    for(unsigned i=0;i<3;i++){AL(B_SR,M);}
+    PT(8);AL(BC_EX,WP);AL(BC_EX,X);t->scratch[3]=s->c;
+    s->c=t->scratch[0];AL(BC_EX,W);s->c=t->scratch[1];
+    t->scratch[0]=s->c;s->c=t->scratch[2];t->scratch[1]=s->c;
+    AL(AC_EX,M);AL(C_ZERO,X);nut_rotate_c(s,3);AL(BC_EX,S);
+    CM();AL(BC_EX,W);PT(12);return HP_MD_OK;
+}
+
+/* 059C–05B1: build (1+x)*(x-1), then take its positive magnitude
+ * square root. Preserve extended BCD intermediates, especially near 1. */
+/* Original NUT ROM (user-supplied dump):
+ *   059C: 079 040  ?NC GOSUB 101E
+ *   059E: 079 040  ?NC GOSUB 101E
+ *   05A0: 279 040  ?NC GOSUB 109E
+ *   05A2: 1A1 088  ?NC GOSUB 2268
+ *   05A4: 285 040  ?NC GOSUB 10A1
+ *   05A6: 349 038  ?NC GOSUB 0ED2
+ *   05A8: 3D1 04C  ?NC GOSUB 13F4
+ *   05AA: 121 03C  ?NC GOSUB 0F48
+ *   05AC: 01E      A=0 S
+ *   05AD: 0A6      AC EX X
+ *   05AE: 106      A=C X
+ *   05AF: 1E6      C=C+C X
+ *   05B0: 155 016  ?NC GOTO 0555
+ *   2268: 04E      C=0 W
+ *   2269: 270      SEL RAM
+ *   226A: 1F8      C=REG 7
+ *   226B: 03C      RCR 3
+ *   226C: 0A6      AC EX X
+ *   226D: 1BC      RCR 11
+ *   226E: 1E8      REG=C 7
+ *   226F: 130 004  LDI 004
+ *   2271: 0A3      JNC 2285
+ *   2285: 270      SEL RAM
+ *   2286: 038      C=DATA
+ *   2287: 0BE      AC EX S
+ *   2288: 35C      PT= 12
+ *   2289: 0EA      BC EX WP
+ *   228A: 2F0      DATA=C
+ *   228B: 3E0      RTN
+ */
+static hp_md_status inverse_sincos_reduce(trig_ctx *t){
+    nut_state *s=t->s;
+    CALL(prepare_square(t));CALL(prepare_square(t));CALL(add_one(t));
+    AL(C_ZERO,W);s->c=t->scratch[3];nut_rotate_c(s,3);AL(AC_EX,X);
+    nut_rotate_c(s,11);t->scratch[3]=s->c;s->c=t->scratch[0];
+    AL(AC_EX,S);PT(12);AL(BC_EX,WP);t->scratch[0]=s->c;
+    AL(C_ZERO,W);AL(C_NEG_MINUS_ONE,S);PT(12);LC(1);
+    CALL(hp_rom_add_prepared(s,0,0));CALL(inverse_pop(t));
+    CALL(hp_rom_mul_extended(s,0,0));AL(A_ZERO,S);
+    CALL(trig_sqrt_prepared(s));CALL(inverse_pop(t));
+    AL(BC_EX,W);AL(AC_EX,W);CM();AL(AC_EX,W);
+    CALL(trig_div_prepared(s));AL(A_ZERO,S);AL(AC_EX,X);
+    AL(A_FROM_C,X);AL(C_DOUBLE,X);
+    return HP_MD_OK;
+}
+static hp_md_status inverse_unit_angle(trig_ctx *t){
+    nut_state *s=t->s;
+    CALL(load_pi_over_four(t));AL(A_ZERO,W);AL(A_DEC,X);AL(AC_EX,W);
+    return inverse_finish(t);
+}
+/* Original NUT ROM (user-supplied dump):
+ *   0529: 00E      A=0 W
+ *   052A: 1F3      JNC 0568
+ *   052B: 381 08C  ?NC GOSUB 23E0
+ *   052D: 3E3      JNC 0529
+ *   052E: 02E      B=0 W
+ *   052F: 10E      A=C W
+ *   0530: 07A      AB EX M
+ *   0531: 2FE      ? C<>0 S
+ *   0532: 04B      JNC 053B
+ *   0533: 148      S=1 6
+ *   0534: 2CC      ? S=1 13
+ *   0535: 033      JNC 053B
+ *   0536: 0CC      ? S=1 10
+ *   0537: 023      JNC 053B
+ *   0538: 0C4      S=0 10
+ *   0539: 288      S=1 7
+ *   053A: 144      S=0 6
+ *   053B: 35C      PT= 12
+ *   053C: 0A6      AC EX X
+ *   053D: 106      A=C X
+ *   053E: 1E6      C=C+C X
+ *   053F: 269 017  ?C GOTO 059A
+ *   0541: 346      ? A<>0 X
+ *   0542: 087      JC 0552
+ *   0543: 0CE      C=B W
+ *   0544: 2CE      ? B<>0 W
+ *   0545: 323      JNC 0529
+ *   0546: 35C      PT= 12
+ *   0547: 262      C=C-1 P
+ *   0548: 2EE      ? C<>0 W
+ *   0549: 04F      JC 0552
+ *   054A: 34C      ? S=1 12
+ *   054B: 307      JC 052B
+ *   054C: 061 0A0  ?NC GOSUB 2818
+ *   054E: 00E      A=0 W
+ *   054F: 1A6      A=A-1 X
+ *   0550: 0AE      AC EX W
+ *   0551: 0BB      JNC 0568
+ *   0552: 34C      ? S=1 12
+ *   0553: 2A1 03F  ?C GOTO 0FA8
+ *   0555: 10D 03C  ?NC GOSUB 0F43
+ *   0557: 381 08C  ?NC GOSUB 23E0
+ *   0559: 346      ? A<>0 X
+ *   055A: 393      JNC 054C
+ *   059A: 34C      ? S=1 12
+ *   059B: 0BB      JNC 05B2
+ *   05B2: 16D 016  ?NC GOTO 055B
+ */
+static hp_md_status inverse_kernel(trig_ctx *t){
+    nut_state *s=t->s;
+    AL(B_ZERO,W);AL(A_FROM_C,W);AL(AB_EX,M);
+    AL(C_NONZERO,S);
+    if(branch(s)){
+        set_flag(t,F_NEG_RESULT,true);
+        if(flag(t,F_RATIO)){
+            set_flag(t,F_RATIO,false);set_flag(t,F_NEG_INPUT,true);
+            set_flag(t,F_NEG_RESULT,false);
+        }
+    }
+    PT(12);AL(AC_EX,X);AL(A_FROM_C,X);AL(C_DOUBLE,X);
+    if(branch(s)){
+        if(!flag(t,F_SINCOS)){
+            CALL(inverse_vector(t));return inverse_finish(t);
+        }
+        CALL(inverse_sincos_reduce(t));
+        if(branch(s)){CALL(inverse_vector(t));return inverse_finish(t);}
+    }else{
+        AL(A_NONZERO,X);bool exp_nonzero=branch(s);
+        if(!exp_nonzero){
+            AL(C_FROM_B,W);AL(B_NONZERO,W);
+            if(!branch(s)){AL(A_ZERO,W);return inverse_finish(t);}
+            PT(12);AL(C_DEC,P);AL(C_NONZERO,W);
+            if(!branch(s)){
+                if(flag(t,F_SINCOS)){
+                    set_flag(t,F_RATIO,!flag(t,F_RATIO));
+                    AL(A_ZERO,W);return inverse_finish(t);
+                }
+                return inverse_unit_angle(t);
+            }
+        }
+        if(flag(t,F_SINCOS))return HP_MD_DOMAIN;
+    }
+    CALL(reciprocal(t));set_flag(t,F_RATIO,!flag(t,F_RATIO));
+    AL(A_NONZERO,X);
+    if(!branch(s))return inverse_unit_angle(t);
+    CALL(inverse_vector(t));return inverse_finish(t);
+}
+
+static hp_md_status calculate_inverse(nut_word x,hp_angle_mode mode,hp_calc_flags *f,nut_word *out,unsigned flags){
+    hp_real_parts p;
+    if(!f||!out||!hp_real_decode(x,&p)||mode<HP_ANGLE_DEG||mode>HP_ANGLE_GRAD)return HP_MD_INVALID;
+    nut_state s;nut_reset(&s);s.decimal=true;s.p=12;s.c=x;s.n=x;
+    flags|=1u<<F_COMPLEX;
+    if(mode==HP_ANGLE_RAD)flags|=(1u<<F_RADIAN)|(1u<<F_NONDEG);
+    if(mode==HP_ANGLE_GRAD)flags|=1u<<F_NONDEG;
+    trig_ctx t={&s,flags,0,{0}};
+    hp_md_status r=inverse_kernel(&t);
+    return r==HP_MD_OK?hp_range_apply(s.c,f,out):r;
+}
+hp_md_status hp_calc_atan(nut_word x,hp_angle_mode mode,hp_calc_flags *f,nut_word *out){return calculate_inverse(x,mode,f,out,0);}
+hp_md_status hp_calc_asin(nut_word x,hp_angle_mode mode,hp_calc_flags *f,nut_word *out){return calculate_inverse(x,mode,f,out,1u<<F_SINCOS);}
+hp_md_status hp_calc_acos(nut_word x,hp_angle_mode mode,hp_calc_flags *f,nut_word *out){return calculate_inverse(x,mode,f,out,(1u<<F_SINCOS)|(1u<<F_RATIO));}

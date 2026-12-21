@@ -283,6 +283,10 @@ hp_md_status hp_rom_div_digits(nut_state *s,hp_md_observer observer,void *contex
         OBS(0F74);SUB(c,c,0,X,true);
         OBS(0F75);CM_EX();
     }
+    return hp_rom_div_from_0f76(s,observer,context);
+}
+
+hp_md_status hp_rom_div_from_0f76(nut_state *s,hp_md_observer observer,void *context){
     OBS(0F76);nut_set_pt(s,12);
     OBS(0F77);COPY(c,0,W);
     OBS(0F78);s->carry=false;

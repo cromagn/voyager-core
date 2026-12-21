@@ -39,6 +39,10 @@ hp_as_status hp_addsub_rom(nut_state *s,bool subtract,hp_md_observer observer,vo
 hp_md_status hp_rom_add_prepared(nut_state *s,hp_md_observer observer,void *context){
     OBS(10C1);nut_copy(s,&s->m,s->c,NUT_W);
     AL(10C2,C_ZERO,X);
+    return hp_rom_add_from_10c3(s,observer,context);
+}
+
+hp_md_status hp_rom_add_from_10c3(nut_state *s,hp_md_observer observer,void *context){
     AL(10C3,B_ZERO,S);
     AL(10C4,C_ZERO,S);
     CM(10C5);
