@@ -344,3 +344,32 @@ ROM address mapping, exact BCD constants and reproduction instructions.
 696 live Nonpareil operations, 507,783 matching numeric snapshots;
 6,843 independent Decimal checks. Existing range/error/flag policies
 retained. Replay and regression with make test.
+
+## v0.9 — structured C for LN and EXP
+
+Drop-in upgrade from v0.8. The public API, packed BCD format, range
+policy and observer addresses are unchanged. The real-mode kernels now
+use ordinary C functions, loops and conditionals without generated
+labels, jumps, a CPU interpreter, binary floating point or libm.
+
+- EXP: sign/decade reduction, pseudo-division by logarithm weights,
+  shift/add reconstruction, near-zero and large-argument paths.
+- LN: domain check, reduction (including a separate near-unity path),
+  pseudo-multiplication, residual correction, weighted accumulation.
+- Logarithm weights loaded using the original decimal digit sequences.
+- Shared private entry points for division, add-one (addition kernel),
+  normalization and rounding eliminate previously duplicated ROM lifts.
+- The previous generated math/trans_lift.inc stays in the source tree as
+  a reference only; the compiler no longer includes it.
+- Observer callbacks are intended for inspection, not mutation.
+- Internal shared routine loops are bounded by their digit/field logic;
+  the transcendental-specific 100,000-observation guard now counts
+  local operations only. Raw entry validates the 56-bit register width.
+
+Run `make clean && make test`. For an optional extra differential test,
+compile v0.8 separately and run
+`python3 tests/test_trans_compat.py /path/to/v0.8/libhpcore.so`.
+
+Scope remains real LN/EXP; complex mode, keyboard dispatch, stack and
+physical-hardware verification are not included. Saved Nonpareil traces
+are replayed, not regenerated in this release.

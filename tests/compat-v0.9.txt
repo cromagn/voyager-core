@@ -1,0 +1,2 @@
+ln: 20,000 v0.8/v0.9 status, packed result and flag comparisons, PASS
+exp: 20,000 v0.8/v0.9 status, packed result and flag comparisons, PASS

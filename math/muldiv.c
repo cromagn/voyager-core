@@ -13,6 +13,9 @@ static bool valid(const nut_state *s){
 /* 0F02..0F15 and normalization at 0F1B..0F1F. */
 void hp_rom_finish(nut_state *s,hp_md_observer observer,void *context){
     OBS(0F02);XCH(b,c,W);
+    hp_rom_round(s,observer,context);
+}
+void hp_rom_round(nut_state *s,hp_md_observer observer,void *context){
     OBS(0F03);XCH(a,c,W);
     OBS(0F04);nut_set_pt(s,12);
     OBS(0F05);COPY(a,s->c,W);
@@ -51,6 +54,9 @@ void hp_rom_normalize(nut_state *s,hp_md_observer observer,void *context){
         OBS(0EFD);nut_shift(s,&s->c,NUT_W,false);
     }
     OBS(0EFE);XCH(a,c,W);
+    hp_rom_normalize_mantissa(s,observer,context);
+}
+void hp_rom_normalize_mantissa(nut_state *s,hp_md_observer observer,void *context){
     OBS(0EFF);nut_set_pt(s,12);
     OBS(0F00);nut_test_zero(s,s->a,NUT_WP,true);
     OBS(0F01);bool nonzero=s->carry;s->carry=false;
@@ -106,6 +112,9 @@ hp_md_status hp_div_rom(nut_state *s,hp_md_observer observer,void *context){
     OBS(0F60);XCH(a,b,M);
     OBS(0F61);COPY(m,s->c,W);
     OBS(0F62);COPY(c,0,X);
+    return hp_rom_div_prepared(s,observer,context);
+}
+hp_md_status hp_rom_div_prepared(nut_state *s,hp_md_observer observer,void *context){
     OBS(0F63);COPY(b,0,S);
     OBS(0F64);nut_test_zero(s,s->c,NUT_M,true);
     OBS(0F65);bool nz=s->carry;
@@ -116,10 +125,16 @@ hp_md_status hp_div_rom(nut_state *s,hp_md_observer observer,void *context){
     OBS(0F69);SUB(c,a,s->c,S,false);
     OBS(0F6A);bool neg=s->carry;s->carry=false;
     if(neg){OBS(0F6B);nut_sub(s,&s->c,0,s->c,NUT_S,false);}
+    return hp_rom_div_from_0f6c(s,observer,context);
+}
+hp_md_status hp_rom_div_from_0f6c(nut_state *s,hp_md_observer observer,void *context){
     OBS(0F6C);CM_EX();
     OBS(0F6D);COPY(c,0,S);
     OBS(0F6E);XCH(a,c,W);
     OBS(0F6F);XCH(a,b,W);
+    return hp_rom_div_digits(s,observer,context);
+}
+hp_md_status hp_rom_div_digits(nut_state *s,hp_md_observer observer,void *context){
     OBS(0F70);nut_test_lt(s,s->a,s->b,NUT_W);
     OBS(0F71);bool smaller=s->carry;s->carry=false;
     if(smaller){
