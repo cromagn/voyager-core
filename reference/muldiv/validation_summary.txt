@@ -1,0 +1,6 @@
+make: Entering directory '/workspace/scratch/81db99380141/hp15c-muldiv'
+python3 validate.py "/tmp/nonpareil"
+{'17_cases': 120, '17_states': 30504, '17_status0': 120, '12_cases': 118, '12_states': 34542, '12_status0': 118, 'division_zero_rom_only': 2}
+failures
+0
+make: Leaving directory '/workspace/scratch/81db99380141/hp15c-muldiv'

@@ -1,4 +1,4 @@
-# HP Core 0.4 — NUT ALU differential validation
+# HP Core 0.5 — native BCD multiplication, division and square root
 
 Independent native C99 arithmetic library for the HP Voyager project.
 Based on documentation, the user's supplied HP-15C ROM disassembly,
@@ -6,6 +6,65 @@ captured original firmware execution traces, and historical HP mathematics.
 Not an instruction-fetch emulator and not full calculator firmware.
 
 
+
+## v0.5: integrated multiplication and division
+
+Native C99 implementation of the real numeric routines discovered in the
+HP-15C ROM, using the existing v0.4 ALU; no instruction-fetch loop, binary
+floating-point or libm. The packed real API is available via `hp_core.h`:
+
+    hp_mul_real(y, x, &result);
+    hp_div_real(y, x, &result);  /* Y / X, RPN operand order */
+    hp_sqrt_real(x, &result);
+
+All three consume and produce the same canonical 56-bit HP-real format.
+The original lower-level MUL/DIV entries remain available in math/muldiv.h
+with observers for ROM instruction addresses. The MUL/DIV wrappers validate
+canonical inputs and leave output unchanged on error. They return
+HP_MD_OK, HP_MD_DIVZERO, HP_MD_INVALID, HP_MD_OVERFLOW, or HP_MD_UNDERFLOW.
+The last two represent an explicit library API policy: the rounded result
+exponent is outside -99..99. They are NOT an implementation of the HP
+calculator's overflow flag, saturation or underflow-to-zero display behavior.
+No RPN stack, complex/matrix operations or calculator UI is included.
+
+| Routine | ROM address | Method |
+|---|---|---|
+| MUL | 0EE1–0EF6 | Decimal digitwise repeated addition |
+| DIV | 0F5F–0F84 | Decimal restoring division |
+| SQRT | 0FA3–0FD4 | Digitwise trial subtraction |
+| Result normalization and rounding | 0F00–0F15, 0F1B–0F1F | Decimal guard digits, half-up rounding |
+
+The finalizer logic is deliberately kept in both modules to retain the
+previous SQRT observer behavior without changing that tested path.
+
+### v0.5 actual test results
+
+- All previous `make test` regression suites passed.
+- Replayed 444 instruction snapshots (and two return states) from stored
+  actual Nonpareil key traces, including A/B/C/M/N/P/Q, decimal and carry.
+- All 238 recorded numeric results from the earlier Nonpareil campaign
+  reproduced in the integrated C kernel. Previous campaign compared 65,046
+  instruction states; these full traces were not all retained, so v0.5
+  rechecks 238 final words and the two retained full traces, not 65,046 states.
+- Independent Python Decimal oracle: 22,365 operand pairs, both operations
+  (44,730 comparisons), no differences, including signs, zero, extreme
+  exponents, rounding ties and explicit range statuses. Tests are not
+  exhaustive and do not establish silicon equivalence.
+- The upstream Nonpareil checkout was not available at integration time;
+  the new integration was validated by replay and regression tests, rather
+  than a fresh live Nonpareil run. Earlier live campaign artifacts are
+  preserved in `reference/muldiv/`.
+
+Run `make test` with GCC and Python 3. To recapture live traces when a
+checkout of the pinned Nonpareil version is available:
+
+    make
+    python3 tests/nonpareil/muldiv/validate.py /path/to/nonpareil
+
+A standalone example:
+
+    cc -std=c99 -O2 nut/*.c math/*.c examples/math_demo.c -o math_demo
+    ./math_demo
 
 ## v0.4: differential validation against actual Nonpareil
 
@@ -168,7 +227,7 @@ On Linux with a C99 compiler, make, Python 3 (standard library only):
 
     make test
 
-Embedded compilation uses nut/nut.c, nut/alu.c, math/real.c and math/sqrt.c.
+Embedded compilation uses nut/nut.c, nut/alu.c, math/real.c, math/sqrt.c and math/muldiv.c.
 No libm, heap allocation, or emulator required by the library.
 The test harness uses Linux shared library/Python ctypes.
 
@@ -198,5 +257,4 @@ scope. No performance work was attempted in v0.2.
 - ProtoSYSTEM Owner's Manual, class 2 fields:
   https://literature.hpcalc.org/community/hp41-protosystem.pdf#page=15
 
-Next: reconstruct multiplication and division from original ROM and
-historical literature, preserving decimal precision and rounding.
+Next: investigate real addition/subtraction exponent alignment and the transcendental routines, preserving decimal precision and rounding.

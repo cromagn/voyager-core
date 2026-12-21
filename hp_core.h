@@ -1,0 +1,7 @@
+#ifndef HP_CORE_H
+#define HP_CORE_H
+#include "nut/nut.h"
+#include "math/real.h"
+#include "math/sqrt.h"
+#include "math/muldiv.h"
+#endif
