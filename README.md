@@ -1,5 +1,6 @@
-# HP Core 0.6 — native BCD real arithmetic
+# HP Core 0.9.1 — native BCD real arithmetic
 
+**Release 0.9.1:** complete, standalone integration of v0.8 and the v0.9 structured C update. No patches are required. No arithmetic changes relative to v0.9. Run `make test` from this directory. The old generated lift is retained for reference only.
 Independent native C99 arithmetic library for the HP Voyager project.
 Based on documentation, the user's supplied HP-15C ROM disassembly,
 captured original firmware execution traces, and historical HP mathematics.
@@ -373,3 +374,11 @@ compile v0.8 separately and run
 Scope remains real LN/EXP; complex mode, keyboard dispatch, stack and
 physical-hardware verification are not included. Saved Nonpareil traces
 are replayed, not regenerated in this release.
+
+## v0.9.1 — integrated distribution
+
+All v0.8 sources and fixtures plus the v0.9 refactor are included. The
+v0.9 incremental installation document is retained for historical
+reference; it is not needed for this standalone distribution.
+No arithmetic changes in this packaging release. The v0.9.1 test log
+records a fresh clean build and regression.
