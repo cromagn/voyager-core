@@ -220,10 +220,16 @@ static hp_md_status exp_positive_scale(trans_ctx *t){
     PT(11B2,12);J(11B3);AL(11DB,BC_EX,W);J2(11DC,11DD);
     return exp_pseudodivide(t);
 }
+static hp_md_status exp_prepared(trans_ctx *t);
 static hp_md_status exp_core(trans_ctx *t){
     nut_state *s=t->s;
     AL(1181,B_ZERO,W);AL(1182,BC_EX,M);AL(1183,AC_EX,W);
-    FLAG(1184,7,0);FLAG(1185,8,0);AL(1186,A_NONZERO,S);BR(1187,neg);
+    FLAG(1184,7,0);return exp_prepared(t);
+}
+/* Shared EXP entry for extended-precision products (1356 -> 1185). */
+static hp_md_status exp_prepared(trans_ctx *t){
+    nut_state *s=t->s;
+    FLAG(1185,8,0);AL(1186,A_NONZERO,S);BR(1187,neg);
     if(neg){FLAG(1188,8,1);}
     for(;;){
         AL(1189,A_ZERO,S);AL(118A,A_ZERO,M);AL(118B,AB_EX,W);
@@ -245,7 +251,8 @@ static hp_md_status ln_finish(trans_ctx *t){
     nut_state *s=t->s;
     J2(134C,134D);SHARED(hp_rom_normalize_mantissa);
     TESTFLAG(134E,6);BR(134F,other);
-    return other?HP_MD_INVALID:HP_MD_OK;
+    /* For y^x, the caller continues at 1350 with the extended B/A. */
+    (void)other;return HP_MD_OK;
 }
 static hp_md_status ln_adjust(trans_ctx *t){
     nut_state *s=t->s;
@@ -346,10 +353,15 @@ static hp_md_status ln_domain(trans_ctx *t){
     nut_state *s=t->s;
     J2(1294,1295);return HP_MD_DOMAIN;
 }
+static hp_md_status ln_prepared(trans_ctx *t);
 static hp_md_status ln_core(trans_ctx *t){
     nut_state *s=t->s;
     AL(12BD,B_ZERO,W);AL(12BE,BC_EX,M);AL(12BF,AC_EX,W);
-    FLAG(12C0,6,0);FLAG(12C1,8,0);
+    FLAG(12C0,6,0);return ln_prepared(t);
+}
+static hp_md_status ln_prepared(trans_ctx *t){
+    nut_state *s=t->s;
+    FLAG(12C1,8,0);
     AL(12C2,B_ZERO,S);AL(12C3,A_INC,S);BR(12C4,negative);
     if(negative)return ln_domain(t);
     AL(12C5,A_ZERO,S);AL(12C6,B_NONZERO,M);BR(12C7,nz);
@@ -378,3 +390,96 @@ static hp_md_status calculate(nut_word x,hp_calc_flags *f,nut_word *out,bool log
 }
 hp_md_status hp_calc_exp(nut_word x,hp_calc_flags *f,nut_word *out){return calculate(x,f,out,false);}
 hp_md_status hp_calc_ln(nut_word x,hp_calc_flags *f,nut_word *out){return calculate(x,f,out,true);}
+
+/* LOG10 at 0F89: divide the extended LN registers A/B by the
+ * ROM constant ln(10), not the already rounded output C. */
+static hp_md_status log10_core(trans_ctx *t){
+    nut_state *s=t->s;
+    CALL(0F89,0F8A,ln_core);
+    AL(0F8B,C_ZERO,W);MC(0F8C);
+    CALL(0F8D,0F8E,load_ln10);
+    AL(0F8F,BC_EX,W);J(0F90);
+    return SHARED(hp_rom_div_prepared);
+}
+/* Multiplication leaves the pre-rounding product in M. The original
+ * 1354 tail rescales a high leading digit before entering EXP. */
+static hp_md_status exp_product(trans_ctx *t){
+    nut_state *s=t->s;
+    C_M(1354);
+    for(;;){
+        AL(1355,C_NONZERO,S);BR2(1356,1357,high);
+        if(!high)return exp_prepared(t);
+        AL(1358,A_DEC,X);AL(1359,BC_EX,W);J(135A);
+    }
+}
+static hp_md_status exp10_core(trans_ctx *t){
+    nut_state *s=t->s;
+    AL(0EBB,A_ZERO,W);CALL(0EBC,0EBD,load_ln10);
+    FLAG(0EBE,7,0);ST(0EBF,nut_copy(s,&s->c,s->n,NUT_W));
+    SHCALL(0EC0,0EC1,hp_rom_mul_prepared);J2(0EC2,0EC3);
+    return exp_product(t);
+}
+static bool integer_parity(hp_real_parts x, bool *odd){
+    /* Exact integer test on the ten stored BCD mantissa digits.
+     * Equivalent to 1290..12A5 for the real negative-base case. */
+    *odd=false;
+    if(!x.mantissa)return true;
+    if(x.exponent<0)return false;
+    if(x.exponent>9)return true;
+    uint64_t m=x.mantissa;
+    for(int k=x.exponent;k<9;++k){if(m%10)return false;m/=10;}
+    *odd=(m%2)!=0;return true;
+}
+static hp_md_status power_core(trans_ctx *t,nut_word y,nut_word x){
+    nut_state *s=t->s;
+    hp_real_parts base,exponent;
+    if(!hp_real_decode(y,&base)||!hp_real_decode(x,&exponent))return HP_MD_INVALID;
+    if(!base.mantissa){
+        if(!exponent.mantissa||exponent.negative)return HP_MD_DOMAIN;
+        s->c=0;return HP_MD_OK;
+    }
+    bool odd=false;
+    if(base.negative&&!integer_parity(exponent,&odd))return HP_MD_DOMAIN;
+    /* Native counterpart of keyboard/RAM setup 1286..12AC.
+     * Keep x outside the ROM register file; no RAM/stack emulation. */
+    t->flags=odd?1u<<7:0;
+    s->a=0;s->c=y&UINT64_C(0x000fffffffffffff);s->n=x;
+    AL(12AD,B_ZERO,W);AL(12AE,BC_EX,M);AL(12AF,AC_EX,W);
+    FLAG(12B0,6,1);AL(12B1,B_NONZERO,M);BR(12B2,nz);
+    if(!nz)return HP_MD_INVALID;
+    hp_md_status r=ln_prepared(t);if(r!=HP_MD_OK)return r;
+    /* 1037 reads the saved exponent from the RPN stack, placing its
+     * mantissa in C and sign/exponent in M. Native argument handoff.
+     * A/B retain the extended logarithm exponent and mantissa. */
+    s->m=x&UINT64_C(0x00f0000000000fff);
+    s->c=x&UINT64_C(0x000ffffffffff000);
+    s->carry=false;
+    SHCALL(1352,1353,hp_rom_mul_extended);
+    return exp_product(t);
+}
+static hp_md_status run_extended(nut_state *s,hp_md_observer observer,void *context,bool log){
+    hp_real_parts p;
+    if(!s||!s->decimal||s->select_q||s->p>13||s->q>13||
+       ((s->a|s->b|s->m|s->n)&~NUT_MASK)||!hp_real_decode(s->c,&p)||
+       (!log&&s->n!=s->c))return HP_MD_INVALID;
+    trans_ctx t={s,observer,context,0,0};
+    return log?log10_core(&t):exp10_core(&t);
+}
+hp_md_status hp_log10_rom(nut_state *s,hp_md_observer o,void *c){return run_extended(s,o,c,true);}
+hp_md_status hp_exp10_rom(nut_state *s,hp_md_observer o,void *c){return run_extended(s,o,c,false);}
+static hp_md_status calc_extended(nut_word x,hp_calc_flags *f,nut_word *out,bool is_log){
+    hp_real_parts p;
+    if(!f||!out||!hp_real_decode(x,&p))return HP_MD_INVALID;
+    nut_state s;nut_reset(&s);s.decimal=true;s.c=x;s.n=x;
+    hp_md_status r=run_extended(&s,0,0,is_log);
+    return r==HP_MD_OK?hp_range_apply(s.c,f,out):r;
+}
+hp_md_status hp_calc_log10(nut_word x,hp_calc_flags *f,nut_word *out){return calc_extended(x,f,out,true);}
+hp_md_status hp_calc_exp10(nut_word x,hp_calc_flags *f,nut_word *out){return calc_extended(x,f,out,false);}
+hp_md_status hp_calc_pow(nut_word y,nut_word x,hp_calc_flags *f,nut_word *out){
+    if(!f||!out)return HP_MD_INVALID;
+    nut_state s;nut_reset(&s);s.decimal=true;
+    trans_ctx t={&s,0,0,0,0};
+    hp_md_status r=power_core(&t,y,x);
+    return r==HP_MD_OK?hp_range_apply(s.c,f,out):r;
+}

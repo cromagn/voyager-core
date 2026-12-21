@@ -76,8 +76,14 @@ hp_md_status hp_mul_rom(nut_state *s,hp_md_observer observer,void *context){
     if(!valid(s))return HP_MD_INVALID;
     OBS(0EE1);COPY(b,0,W);
     OBS(0EE2);XCH(a,b,M);
+    return hp_rom_mul_prepared(s,observer,context);
+}
+hp_md_status hp_rom_mul_prepared(nut_state *s,hp_md_observer observer,void *context){
     OBS(0EE3);COPY(m,s->c,W);
     OBS(0EE4);COPY(c,0,X);
+    return hp_rom_mul_extended(s,observer,context);
+}
+hp_md_status hp_rom_mul_extended(nut_state *s,hp_md_observer observer,void *context){
     OBS(0EE5);COPY(b,0,S);
     OBS(0EE6);COPY(c,0,S);
     OBS(0EE7);CM_EX();

@@ -1,6 +1,6 @@
-# HP Core 0.9.1 — native BCD real arithmetic
+# HP Core 0.10 — native BCD real arithmetic
 
-**Release 0.9.1:** complete, standalone integration of v0.8 and the v0.9 structured C update. No patches are required. No arithmetic changes relative to v0.9. Run `make test` from this directory. The old generated lift is retained for reference only.
+**Release 0.10:** standalone integration of LOG, 10^x and y^x with ROM-derived extended precision. Run `make test` from this directory.
 Independent native C99 arithmetic library for the HP Voyager project.
 Based on documentation, the user's supplied HP-15C ROM disassembly,
 captured original firmware execution traces, and historical HP mathematics.
@@ -382,3 +382,16 @@ v0.9 incremental installation document is retained for historical
 reference; it is not needed for this standalone distribution.
 No arithmetic changes in this packaging release. The v0.9.1 test log
 records a fresh clean build and regression.
+
+## v0.10 — LOG, 10^x and y^x (real mode)
+
+Added `hp_calc_log10(x, &flags, &result)`,
+`hp_calc_exp10(x, &flags, &result)` and
+`hp_calc_pow(y, x, &flags, &result)`. Existing APIs are unchanged.
+LOG and EXP10 have observer-compatible raw entrances (0F89 / 0EBB).
+No binary floating-point or libm is used; multiplication/division
+entry points and prepared LN/EXP preserve the original internal digits.
+For y^x, native parameters replace the stack and RAM handoff; real-mode
+sign/parity/domain tests are performed on the packed input. Native
+return/status behavior remains the same as the prior calculator API.
+See reference/power/README.md for the reconstruction and test scope.

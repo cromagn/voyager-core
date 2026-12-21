@@ -13,5 +13,6 @@ test: libhpcore.so
 	$(PYTHON) tests/test_addsub.py
 	$(PYTHON) tests/test_range.py
 	$(PYTHON) tests/test_trans.py
+	$(PYTHON) tests/test_power.py
 clean:
 	rm -f libhpcore.so

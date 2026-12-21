@@ -11,4 +11,6 @@ hp_md_status hp_rom_div_prepared(nut_state *s,hp_md_observer observer,void *cont
 hp_md_status hp_rom_div_from_0f6c(nut_state *s,hp_md_observer observer,void *context);
 hp_md_status hp_rom_div_digits(nut_state *s,hp_md_observer observer,void *context);
 hp_md_status hp_rom_add_prepared(nut_state *s,hp_md_observer observer,void *context);
+hp_md_status hp_rom_mul_prepared(nut_state *s,hp_md_observer observer,void *context);
+hp_md_status hp_rom_mul_extended(nut_state *s,hp_md_observer observer,void *context);
 #endif

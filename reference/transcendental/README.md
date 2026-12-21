@@ -1,4 +1,4 @@
-# HP-15C — LN and EXP, v0.8
+# HP-15C — LN and EXP (v0.8 historical reference)
 
 ## Algorithm and historical evidence
 William E. Egbert, "Personal Calculator Algorithms IV: Logarithmic
