@@ -410,3 +410,21 @@ the remaining trig-specific loops are still labelled by ROM address.
 See reference/trig/README.md for the original HP paper, address mapping,
 reproduction steps and limitations. 999/999 captured Nonpareil results,
 statuses and flag 9 agree. Regression: make test.
+
+## v0.12 — structured trig with ROM comments
+
+The real trig translation is now ordinary C99: small named functions,
+loops, conditionals and shared BCD arithmetic routines. No generated
+labels, goto statements, ROM runtime dispatch or floating point. Each
+stage in math/trig.c is preceded by the original NUT assembly (address,
+10-bit opcode, mnemonic and branches). The complete previous C lift and
+wrapper are preserved as comment-only historical files in reference/trig.
+No API or number-format changes.
+
+Replayed 999 Nonpareil reference cases; all results, statuses and flag 9
+match. A further 43,173 differential calculations against the compiled
+v0.11 library matched exactly (all modes, sign, full exponent range,
+random mantissas and sticky flags). These are compatibility tests, not
+new independent Nonpareil runs nor exhaustive correctness proofs.
+Run make test. Optional version comparison:
+    python3 tests/test_trig_compat.py /path/to/v0.11/libhpcore.so

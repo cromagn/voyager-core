@@ -63,3 +63,26 @@ Regenerate the captures:
 Regenerate the static lift (ROM in address:word format):
     python3 tools/lift_trig.py ROM > math/trig_lift.inc
 Test: make test
+
+## v0.12 refactor
+
+The preceding description documents v0.11; in v0.12 the generated static
+lift is no longer compiled. math/trig.c now has structured stages
+prepare_angle, choose_angle_scale, reduce_quadrants,
+reduce_octant_and_convert, prepare_residual, pseudo_divide,
+pseudo_multiply, form_ratio and finish_trig. Auxiliary functions load
+BCD constants and prepare the shared extended arithmetic. All original
+NUT opcodes, pointer operations and control-flow annotations for these
+paths are embedded in block comments immediately before the C stage.
+The old generated C and its wrapper are preserved as line comments in
+v0.11-lift.c.txt and v0.11-wrapper.c.txt. The old lift generator is kept
+for historical reproducibility; it has no role in the v0.12 build.
+The source is still deliberately register/ALU-oriented to preserve the
+decimal semantics rather than use C floating point. A local ALU-operation
+budget guards against unforeseen loops (it is not a NUT cycle counter).
+
+Verified 999 original captured results and 43,173 additional calculations
+against v0.11, with status and sticky overflow flag matched. The latter
+are compatibility tests using the previous C implementation as oracle,
+not further Nonpareil captures. Real input only, no hardware test or
+exhaustive proof. See regression-v0.12.txt for the executed tests.
