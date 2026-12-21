@@ -7,37 +7,10 @@ static bool valid_state(const nut_state *s)
            !((s->a | s->b | s->c | s->m | s->n) & ~NUT_MASK);
 }
 
-static bool valid_digits(nut_word a, nut_range r)
-{
-    for (unsigned i = r.lo; i <= r.hi; ++i)
-        if (nut_digit(a, i) > 9) return false;
-    return true;
-}
-
 bool nut_alu(nut_state *s, nut_op op, nut_field f)
 {
     if (!valid_state(s) || (unsigned)op > 31 || (unsigned)f > 7)
         return false;
-
-    /* Only selected source digits need to be canonical in decimal mode. */
-    if (s->decimal) {
-        nut_range r = nut_field_range(s, f);
-        nut_word a = 0, b = 0;
-        switch (op) {
-        case NUT_A_ADD_B: case NUT_A_SUB_B: case NUT_A_LT_B:
-            a = s->a; b = s->b; break;
-        case NUT_A_ADD_C: case NUT_A_SUB_C: case NUT_C_ADD_A:
-        case NUT_C_FROM_A_SUB_C: case NUT_A_LT_C:
-            a = s->a; b = s->c; break;
-        case NUT_A_INC: case NUT_A_DEC:
-            a = s->a; break;
-        case NUT_C_DOUBLE: case NUT_C_INC: case NUT_C_DEC:
-        case NUT_C_NEG: case NUT_C_NEG_MINUS_ONE:
-            a = s->c; break;
-        default: break;
-        }
-        if (!valid_digits(a,r) || !valid_digits(b,r)) return false;
-    }
 
     /* Same primitives used by the structured C mathematics library. */
     switch (op) {
@@ -110,4 +83,20 @@ bool nut_alu_opcode(nut_state *s,unsigned opcode)
         if (n >= 0) { nut_rotate_c(s,(unsigned)n); return true; }
     }
     return false;
+}
+
+bool nut_alu_step(nut_state *s,nut_alu_context *ctx,unsigned opcode)
+{
+    if (!ctx || !valid_state(s)) return false;
+    bool quirk = ctx->emulate_logic_quirk && s->carry &&
+                 ctx->last_field_hi == 13 && (opcode == 0x370 || opcode == 0x3b0);
+    if (!nut_alu_opcode(s,opcode)) return false;
+    if ((opcode & 3) == 2)
+        ctx->last_field_hi = nut_field_range(s,(nut_field)((opcode>>2)&7)).hi;
+    if (quirk) {
+        unsigned low = nut_digit(s->c,0);
+        s->a = nut_set_digit(s->a,13,low);
+        s->c = nut_set_digit(s->c,13,low);
+    }
+    return true;
 }

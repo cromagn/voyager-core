@@ -1,4 +1,4 @@
-# HP Core 0.3 — Native NUT ALU, real format and SQRT
+# HP Core 0.4 — NUT ALU differential validation
 
 Independent native C99 arithmetic library for the HP Voyager project.
 Based on documentation, the user's supplied HP-15C ROM disassembly,
@@ -6,7 +6,58 @@ captured original firmware execution traces, and historical HP mathematics.
 Not an instruction-fetch emulator and not full calculator firmware.
 
 
-## Native ALU (new in v0.3)
+
+## v0.4: differential validation against actual Nonpareil
+
+Reference: Eric Smith's Nonpareil, upstream git commit
+`c347bc1ab20170c253512042f7aac0d952f304ea`.
+The two CPU/digit source hashes also match the earlier SQRT trace experiment:
+- proc_nut.c: ebfc4a5e8784f4c594813b9ac8e0b43e16695c8775ab5cd9f13249657e11ace6
+- digit_ops.c: 71dfbf1c437cda8fd8ca91d56e7ca214bbae8ef413662c9b466fe00f060525ad
+
+Reproduce (requires GCC or compatible C compiler and a local checkout):
+    
+    git clone https://github.com/brouhaha/nonpareil.git
+    git -C nonpareil checkout c347bc1ab20170c253512042f7aac0d952f304ea
+    tests/nonpareil/run.sh ./nonpareil
+    tests/nonpareil/run.sh ./nonpareil quirks
+    make test
+
+The headless harness compiles unmodified upstream CPU, digit arithmetic,
+LCD and disassembler sources, stubbing unrelated GUI/keyboard/audio glue.
+It injects a single instruction at ROM address 0 and calls execute_cycle.
+For each step it compares A/B/C/M/N, P/Q, active pointer, decimal mode
+and carry. No original calculator ROM is needed for this test.
+The upstream code is not redistributed in this archive.
+
+Every class-2 encoding is tested for all 14 x 14 pointer pairs and
+both active pointer selections, with four cases (zeros, maximum digits,
+two random cases) per combination in each radix/input category.
+Each build runs another 180,000 fixed-opcode cases and 500,000 consecutive
+ALU instruction steps. Both builds use the same deterministic inputs.
+The baseline v0.3 matched 1,264,877 cases and rejected 119,347.
+v0.4 matches all 1,884,224 cases per build, including the sequential tests.
+Default and NUT_BUGS builds combined: 3,768,448 comparisons, zero mismatches.
+There were 11,783 triggers of the optional AND/OR legacy behavior.
+
+Changes:
+1. Decimal arithmetic now accepts any 4-bit digit, including A-F.
+   The digit computation retains only its low four bits after decimal
+   correction. The integer-number encoder/decoder still validates BCD.
+2. Optional nut_alu_step(state, context, opcode) models the Nonpareil
+   NUT_BUGS logical quirk when context.emulate_logic_quirk is true.
+   After a carry with the last arithmetic field ending at digit 13,
+   AND/OR can copy the resulting C[0] into A[13] and C[13].
+   This extra mode is opt-in; regular mathematical primitives are unchanged.
+   Context must be maintained across ALU sequences, not assumed to emulate
+   intervening unimplemented non-ALU instructions.
+
+These are differential comparisons against a pinned software model, not
+exhaustive tests of every 56-bit operand combination or physical chip.
+See tests/nonpareil/*.txt for raw output of the runs. Previous SQRT tests
+still pass, including all 199 exponents and recorded execution traces.
+
+## Native ALU (introduced in v0.3, validated and extended in v0.4)
 
 The original v0.2 primitives remain unchanged. The new `nut/alu.c`
 implements all 32 class-2 operations through two interfaces:
@@ -23,19 +74,19 @@ The representation is a uint64_t with only the low 56 bits used (14
 packed nibbles). Hex/decimal mode changes the arithmetic radix without
 converting register contents. Carry is local to the result: overflow for
 addition, borrow for subtraction, or the Boolean result of a test.
-For an invalid operation, field, pointer or noncanonical decimal
-arithmetic operand, the new checked entry points return false and leave
+For an invalid operation, field, pointer or out-of-range register value,
+the checked entry points return false and leave
 the state unchanged. Non-arithmetic bit operations do not require BCD data.
 
 Tests: 142,464 independently evaluated class-2 cases spanning all 256
 encodings in each radix, including exhaustive single-nibble operand
 pairs; 20,000 logical, rotate and mode cases; negative API tests.
 All pre-existing regression tests also pass, including the recorded
-Nonpareil SQRT traces. The new ALU tests use a separate Python integer
-oracle, not a fresh differential run against Nonpareil. Full behavior
-on A-F digits in decimal arithmetic, undocumented silicon quirks,
-instruction timing, previous-carry pipeline semantics, peripherals and
-the CPU execution loop are outside the current fidelity claim.
+Nonpareil SQRT traces. The original ALU tests use a separate Python integer oracle. The new
+differential suite executes actual Nonpareil CPU cycles (see below).
+Instruction timing, undocumented silicon behavior outside the modeled
+quirk, full CPU pipeline semantics, peripherals and the execution loop
+remain outside our fidelity claim.
 Unsigned/signed interpretation and 64-bit HP-16C operations belong
 in a future layer above this 56-bit ALU.
 
@@ -53,9 +104,9 @@ Five logical 56-bit registers A/B/C/M/N, packed in uint64_t; P/Q digit pointers;
 eight fields P, X, WP, W, PQ, XS, M, S. PQ extends from P to nibble 13 when
 P > Q. Nibble 0 is least-significant. BCD and hexadecimal arithmetic, field-local
 carry/borrow, copy/exchange, shifts, comparisons and literal loading.
-Outside-field digits are preserved. Decimal operations require canonical
-BCD digits in their selected operands. Mixed/noncanonical BCD behavior is not
-modeled. The generic API does not enforce each native instruction's operand
+Outside-field digits are preserved. As of v0.4, decimal operations
+also accept noncanonical A-F digits with correction semantics validated
+against Nonpareil. The numeric format API still requires valid BCD. The generic API does not enforce each native instruction's operand
 restrictions. No implicit global CPU cycle is modeled.
 
 ## Numeric format (new)

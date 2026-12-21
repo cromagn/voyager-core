@@ -1,0 +1,6 @@
+Nonpareil revision: c347bc1ab20170c253512042f7aac0d952f304ea
+BCD canonical: 401408 cases; 401408 match; 0 rejected; 0 mismatches
+HEX: 401408 cases; 401408 match; 0 rejected; 0 mismatches
+BCD arbitrary nibbles: 401408 cases; 282061 match; 119347 rejected; 0 mismatches
+SETDEC/SETHEX/AND/OR/RCR: 180000 cases; 180000 match; 0 rejected; 0 mismatches
+TOTAL: 1384224 cases; 1264877 match; 119347 rejected; 0 mismatches

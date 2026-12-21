@@ -1,0 +1,10 @@
+Nonpareil revision: c347bc1ab20170c253512042f7aac0d952f304ea
+Nonpareil build: -DNUT_BUGS
+BCD canonical: 401408 cases; 401408 match; 0 rejected; 0 mismatches
+HEX: 401408 cases; 401408 match; 0 rejected; 0 mismatches
+BCD arbitrary nibbles: 401408 cases; 401408 match; 0 rejected; 0 mismatches
+SETDEC/SETHEX/AND/OR/RCR: 180000 cases; 180000 match; 0 rejected; 0 mismatches
+TOTAL: 1384224 cases; 1384224 match; 0 rejected; 0 mismatches
+Consecutive ALU instructions: 500000 cases; 500000 match; 0 rejected; 0 mismatches
+Legacy AND/OR quirk triggers: 11783
+GRAND TOTAL: 1884224 cases; 1884224 match; 0 rejected; 0 mismatches

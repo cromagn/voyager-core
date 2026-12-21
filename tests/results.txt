@@ -17,7 +17,7 @@ ROM trace comparison: 9 inputs, 2040 snapshots, zero mismatches
 python3 tests/test_alu.py
 ALU: all 256 class-2 encodings in both bases; 142464 independent oracle cases, PASS
 Logical/rotate/mode: 20000 cases, PASS
-Invalid encoding/state/decimal data rejection; untouched outside fields, PASS
+Invalid encoding/state rejection; untouched outside fields, PASS
 python3 tests/test_real.py
 sqrt0.02.csv: 292 snapshots, final C=01414213562999, status=0
 sqrt0.25.csv: 180 snapshots, final C=05000000000999, status=0
@@ -33,6 +33,3 @@ sqrt99.csv: 380 snapshots, final C=09949874371000, status=0
 Full routine trace: 11 inputs, 2485 snapshots, zero mismatches
 Complete SQRT: 31592 valid positive cases, all 199 exponents; rounded up 15520, down/exact 16072, PASS
 Domain/error interface: 398 negative inputs, zero, 5 invalid encodings, PASS
-BCD 99 + 1: C=00000000000100 carry=0
-HEX 99 + 1: C=0000000000009A carry=0
-BCD increment nibble 0: C=12345678901230 carry=1

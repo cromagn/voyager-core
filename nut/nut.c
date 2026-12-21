@@ -55,10 +55,9 @@ static void arithmetic(nut_state *s,nut_word *dst,nut_word a,nut_word b,nut_fiel
     nut_word z=*dst&NUT_MASK;
     for(unsigned i=r.lo;i<=r.hi;i++){
         int ai=(int)nut_digit(a,i),bi=(int)nut_digit(b,i);
-        assert(ai<base&&bi<base);
         int x=sub?ai-bi-carry:ai+bi+carry;
         carry=sub?x<0:x>=base;if(carry)x+=sub?base:-base;
-        z=nut_set_digit(z,i,(unsigned)x);
+        z=nut_set_digit(z,i,(unsigned)x&15u);
     }
     *dst=z;s->carry=carry!=0;
 }

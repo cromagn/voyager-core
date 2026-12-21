@@ -87,7 +87,7 @@ def misc_tests():
 
 def rejection_tests():
     s=State(a=0x9,b=0xa,c=0xff,decimal=True,carry=True)
-    for code in (0x400,0x270,0x000,0x12e,0x1ce,0x22e,0x30e):
+    for code in (0x400,0x270,0x000):
         before=bytes(s)
         assert not opcode(C.byref(s),code) and bytes(s)==before
     assert not alu(C.byref(s),32,0) and not alu(C.byref(s),0,8)
@@ -96,7 +96,7 @@ def rejection_tests():
     assert alu(C.byref(s),10,0) and s.a==0xabcdef9
     s=State(p=14)
     assert not opcode(C.byref(s),0x00e)
-    print('Invalid encoding/state/decimal data rejection; untouched outside fields, PASS')
+    print('Invalid encoding/state rejection; untouched outside fields, PASS')
 
 if __name__=='__main__':
     native_tests()
