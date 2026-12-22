@@ -10,7 +10,7 @@
 
 [Project philosophy](#why-voyager-core) · [Architecture](#architecture) · [Current capabilities](#current-capabilities) · [Validation](#validation) · [Getting started](#getting-started) · [Historical references](#historical-references)
 
-> **Status:** v0.15 — experimental real-number arithmetic core, based on the HP-15C numerical routines. Not a complete calculator or a cycle-accurate emulator. Licensing is limited in scope; see [License and provenance](#license-and-provenance).
+> **Status:** v0.16 — experimental real-number arithmetic core, based on the HP-15C numerical routines. Not a complete calculator or a cycle-accurate emulator. Licensing is limited in scope; see [License and provenance](#license-and-provenance).
 
 ---
 
@@ -255,6 +255,7 @@ The repository retains the incremental work from the first digit primitives thro
 [Read the complete original release notes (v0.1–0.13)](https://github.com/cromagn/voyager-core/blob/573c9b8ca85df659cf777c6990150dacb2a2c8ad/README.md) · [Browse the Git history](https://github.com/cromagn/voyager-core/commits/main/)
 
 - **v0.15:** six real hyperbolic functions, extended EXP residual and LN(1+x) paths, 1,284 reference comparisons.
+- **v0.16:** [numerical stages and register roles](docs/algorithms/README.md#reading-the-c-by-register-role), with a repeatable comparison against the previous library.
 
 ### Research directions
 

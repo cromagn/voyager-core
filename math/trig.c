@@ -510,20 +510,35 @@ static hp_md_status prepare_residual(trig_ctx *t,bool *tiny){
  *   06B4: 154      ? PT= 6
  *   06B5: 3A3      JNC 06A9
  */
-static hp_md_status pseudo_divide(trig_ctx *t){
-    nut_state *s=t->s;
+/* Each successful subtraction of B from A contributes one rotation.
+ * C.S counts this weight. Restore A once to undo the failed trial. */
+static hp_md_status count_rotations(trig_ctx *t)
+{
+    nut_state *s = t->s;
+    for (;;) {
+        AL(A_SUB_B,W);
+        const bool overshoot = branch(s);
+        if (overshoot) break;
+        AL(C_INC,S);
+    }
+    AL(A_ADD_B,W);
+    return HP_MD_OK;
+}
+
+/* A holds the angular residual, B the active atan weight. C collects
+ * the rotation counts for the reconstruction stage. */
+static hp_md_status decompose_angle(trig_ctx *t)
+{
+    nut_state *s = t->s;
     AL(C_ZERO,W);
-    do{
-        CALL(load_arctan_weight(t));AL(BC_EX,W);
-        /* Quotient digit: subtract elementary angle until borrow,
-         * restore the residual, and scale by one decimal decade. */
-        for(;;){
-            AL(A_SUB_B,W);
-            if(branch(s))break;
-            AL(C_INC,S);
-        }
-        AL(A_ADD_B,W);DECPT();AL(C_SR,W);AL(A_SL,W);
-    }while(!at_pt(s,6));
+    do {
+        CALL(load_arctan_weight(t));
+        AL(BC_EX,W);
+        CALL(count_rotations(t));
+        DECPT();
+        AL(C_SR,W);
+        AL(A_SL,W);
+    } while (!at_pt(s,6));
     return HP_MD_OK;
 }
 
@@ -565,28 +580,67 @@ static hp_md_status pseudo_divide(trig_ctx *t){
  *   06D7: 38E      A SR W
  *   06D8: 39B      JNC 06CB
  */
-static hp_md_status pseudo_multiply(trig_ctx *t){
-    nut_state *s=t->s;
-    CM();AL(A_SR,W);AL(A_SR,W);AL(C_ZERO,W);
-    PT(12);LC(1);CM();PT(0);LC(6);LC(6);
-    /* Each pseudo-quotient digit selects a count of elementary
-     * rotations. A/B/M preserve the original fixed-point scaling. */
-    for(;;){
-        for(;;){
-            AL(B_FROM_A,W);AL(A_FROM_C,S);AL(C_DEC,P);
-            if(branch(s))break;
+/* B snapshots A before the rotation. The pair of decimal shifts per
+ * scale step accounts for the relative scaling of the two coordinates.
+ * M holds the other coordinate while C carries the remaining counts. */
+static hp_md_status rotate_at_current_scale(trig_ctx *t)
+{
+    nut_state *s = t->s;
+    for (;;) {
+        AL(B_FROM_A,W);
+        AL(A_FROM_C,S);
+        AL(C_DEC,P);
+        const bool exhausted = branch(s);
+        if (exhausted) return HP_MD_OK;
+
+        AL(A_DEC,S);
+        while (!branch(s)) {
+            AL(A_SR,WP);
+            AL(A_SR,WP);
             AL(A_DEC,S);
-            while(!branch(s)){
-                AL(A_SR,WP);AL(A_SR,WP);AL(A_DEC,S);
-            }
-            AL(A_ZERO,S);CM();AL(AC_EX,W);
-            AL(C_FROM_A_SUB_C,W);AL(A_ADD_B,W);CM();
         }
-        AL(AC_EX,W);AL(A_SL,M);AL(AC_EX,W);AL(C_NONZERO,M);
-        if(!branch(s))break;
-        AL(C_DEC,S);AL(C_DEC,X);AL(A_ZERO,S);AL(A_SR,W);
+
+        /* Update both components using the pre-rotation values. */
+        AL(A_ZERO,S);
+        CM();
+        AL(AC_EX,W);
+        AL(C_FROM_A_SUB_C,W);
+        AL(A_ADD_B,W);
+        CM();
     }
-    return HP_MD_OK;
+}
+
+static hp_md_status reconstruct_vector(trig_ctx *t)
+{
+    nut_state *s = t->s;
+
+    /* Seed one component with unity and align the residual in A. */
+    CM();
+    AL(A_SR,W);
+    AL(A_SR,W);
+    AL(C_ZERO,W);
+    PT(12);
+    LC(1);
+    CM();
+    PT(0);
+    LC(6);
+    LC(6);
+
+    for (;;) {
+        CALL(rotate_at_current_scale(t));
+
+        /* Advance the count field and rescale A for the next weight. */
+        AL(AC_EX,W);
+        AL(A_SL,M);
+        AL(AC_EX,W);
+        AL(C_NONZERO,M);
+        if (!branch(s)) return HP_MD_OK;
+
+        AL(C_DEC,S);
+        AL(C_DEC,X);
+        AL(A_ZERO,S);
+        AL(A_SR,W);
+    }
 }
 
 /*
@@ -815,14 +869,26 @@ static hp_md_status finish_trig(trig_ctx *t,bool pole){
     s->carry=false;return HP_MD_OK;
 }
 
-static hp_md_status trig_kernel(trig_ctx *t){
-    nut_state *s=t->s;bool tiny,pole;
-    CALL(prepare_angle(t));CALL(choose_angle_scale(t));
-    CALL(reduce_quadrants(t));CALL(reduce_octant_and_convert(t));
-    CALL(prepare_residual(t,&tiny));
-    if(!tiny){CALL(pseudo_divide(t));CALL(pseudo_multiply(t));}
-    CALL(form_ratio(t,tiny,&pole));
-    return finish_trig(t,pole);
+/* C starts as the angle and ends as the result. N saves the input.
+ * A/B/C/M and P are working state. Flags retain quadrant and sign. */
+static hp_md_status trig_kernel(trig_ctx *t)
+{
+    nut_state *s = t->s;
+    bool tiny, pole;
+
+    CALL(prepare_angle(t));
+    CALL(choose_angle_scale(t));
+    CALL(reduce_quadrants(t));
+    CALL(reduce_octant_and_convert(t));
+
+    CALL(prepare_residual(t, &tiny));
+    if (!tiny) {
+        CALL(decompose_angle(t));
+        CALL(reconstruct_vector(t));
+    }
+
+    CALL(form_ratio(t, tiny, &pole));
+    return finish_trig(t, pole);
 }
 
 /* Native input arguments replace keyboard/RAM mode setup.
@@ -939,51 +1005,113 @@ hp_md_status hp_calc_tan(nut_word x,hp_angle_mode mode,hp_calc_flags *f,nut_word
  *   05B6: 354      ? PT= 12
  *   05B7: 3EB      JNC 05B4
  */
-static hp_md_status inverse_vector(trig_ctx *t){
-    nut_state *s=t->s;
-    AL(AB_EX,W);AL(C_FROM_B,W);PT(12);AL(C_ZERO,M);AL(C_ZERO,S);
-    /* 055B–0568: align the fixed point; small arguments bypass rotations. */
-    for(;;){
-        AL(C_INC,X);AL(C_NONZERO,X);
-        if(!branch(s))break;
-        AL(C_INC,S);DECPT();
-        if(at_pt(s,6)){
-            AL(BC_EX,W);return HP_MD_OK;
-        }
+/* A is the residual component, C the other component, B the backup
+ * before each trial. M records rotation counts, one digit per scale. */
+static hp_md_status count_inverse_rotations(trig_ctx *t)
+{
+    nut_state *s = t->s;
+    for (;;) {
+        AL(B_FROM_A,W);
+        AL(A_SUB_C,W);
+        const bool overshoot = branch(s);
+        if (overshoot) return HP_MD_OK;
+
+        /* Record the accepted rotation in M[P]. */
+        AL(AC_EX,W);
+        CM();
+        AL(C_INC,P);
+        AL(A_FROM_C,S);
+        CM();
+
+        /* Scale the old component B before adding it to its partner. */
+        do {
+            AL(B_SR,W);
+            AL(B_SR,W);
+            AL(A_DEC,S);
+        } while (!branch(s));
+        AL(A_ZERO,S);
+        AL(A_ADD_B,W);
+        AL(AC_EX,W);
     }
-    /* 056A–0585: accept trial rotations until Y borrows, restore it,
-     * shift the residual and use the next smaller decimal rotation. */
-    CM();AL(C_ZERO,W);AL(C_INC,S);AL(C_SR,W);
-    for(;;){
-        for(;;){
-            AL(B_FROM_A,W);AL(A_SUB_C,W);
-            if(branch(s))break;
-            AL(AC_EX,W);CM();AL(C_INC,P);AL(A_FROM_C,S);CM();
-            do{
-                AL(B_SR,W);AL(B_SR,W);AL(A_DEC,S);
-            }while(!branch(s));
-            AL(A_ZERO,S);AL(A_ADD_B,W);AL(AC_EX,W);
-        }
-        CM();AL(C_INC,S);CM();AL(AB_EX,W);AL(A_SL,W);DECPT();
-        if(at_pt(s,6))break;
-    }
+}
+
+static hp_md_status reduce_inverse_vector(trig_ctx *t)
+{
+    nut_state *s = t->s;
+    CM();
+    AL(C_ZERO,W);
+    AL(C_INC,S);
+    AL(C_SR,W);
+
+    do {
+        CALL(count_inverse_rotations(t));
+
+        /* The rejected trial left the last good residual in B.
+         * Advance the scale in M and restore A before shifting it. */
+        CM();
+        AL(C_INC,S);
+        CM();
+        AL(AB_EX,W);
+        AL(A_SL,W);
+        DECPT();
+    } while (!at_pt(s,6));
+    return HP_MD_OK;
+}
+
+static hp_md_status accumulate_inverse_angle(trig_ctx *t)
+{
+    nut_state *s = t->s;
     /* 0586–058A: divide residual and retrieve accumulated pseudo-quotient. */
-    AL(BC_EX,W);CALL(hp_rom_div_from_0f76(s,0,0));AL(AB_EX,W);CM();
+    AL(BC_EX,W);
+    CALL(hp_rom_div_from_0f76(s,0,0));
+    AL(AB_EX,W);
+    CM();
     /* 058B–05BA: use the same decimal arctangent weights as direct trig. */
-    AL(C_ZERO,X);PT(7);
+    AL(C_ZERO,X);
+    PT(7);
     for(;;){
-        CALL(load_arctan_weight(t));AL(BC_EX,W);
+        CALL(load_arctan_weight(t));
+        AL(BC_EX,W);
         for(;;){
-            AL(C_DEC,P);if(branch(s))break;AL(A_ADD_B,W);
+            AL(C_DEC,P);
+            if(branch(s))break;
+            AL(A_ADD_B,W);
         }
-        AL(A_SR,W);AL(C_ZERO,P);AL(C_NONZERO,M);
+        AL(A_SR,W);
+        AL(C_ZERO,P);
+        AL(C_NONZERO,M);
         if(!branch(s))break;
         nut_inc_pt(s);
     }
     for(;;){
-        AL(C_DEC,X);if(at_pt(s,12))break;nut_inc_pt(s);
+        AL(C_DEC,X);
+        if(at_pt(s,12))break;
+        nut_inc_pt(s);
     }
     return HP_MD_OK;
+}
+
+static hp_md_status inverse_vector(trig_ctx *t){
+    nut_state *s=t->s;
+    AL(AB_EX,W);
+    AL(C_FROM_B,W);
+    PT(12);
+    AL(C_ZERO,M);
+    AL(C_ZERO,S);
+    /* 055B–0568: align the fixed point; small arguments bypass rotations. */
+    for(;;){
+        AL(C_INC,X);
+        AL(C_NONZERO,X);
+        if(!branch(s))break;
+        AL(C_INC,S);
+        DECPT();
+        if(at_pt(s,6)){
+            AL(BC_EX,W);
+            return HP_MD_OK;
+        }
+    }
+    CALL(reduce_inverse_vector(t));
+    return accumulate_inverse_angle(t);
 }
 
 /* 05B8–05DE: normalize, optional complementary angle, convert radians

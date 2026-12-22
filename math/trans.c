@@ -12,6 +12,11 @@ typedef struct {
     unsigned flags, steps;
     nut_word scratch[4];
 } trans_ctx;
+
+enum { KEEP_EXP_RESIDUAL = 4 };
+typedef enum {
+    H_SINH, H_COSH, H_TANH, H_ASINH, H_ACOSH, H_ATANH
+} hyper_function;
 #define OBS(pc) do { if (++t->steps > 100000u) return HP_MD_INVALID; \
     if (t->observer) t->observer((pc),s,t->context); } while (0)
 #define O(pc) OBS(0x##pc)
@@ -449,7 +454,7 @@ static hp_md_status residual(trans_ctx *t){
 static hp_md_status exp_round(trans_ctx *t,bool test_hyper){
     nut_state *s=t->s;
     if(test_hyper){
-        TESTFLAG(11C4,4);BR(11C5,hyper);
+        TESTFLAG(11C4,KEEP_EXP_RESIDUAL);BR(11C5,hyper);
         if(hyper){hyper_push(t);hp_md_status r=hyper_minus_one(t);if(r!=HP_MD_OK)return r;hyper_recall(t);}
     }
     TESTFLAG(11CC,7);BR(11CD,neg);
@@ -500,7 +505,7 @@ static hp_md_status exp_tiny(trans_ctx *t){
     AL(11FE,AB_EX,W);AL(11FF,C_ZERO,M);AL(1200,C_ZERO,S);AL(1201,A_FROM_C,W);
     TESTFLAG(1202,8);BR2(1203,1204,neg);
     if(neg){hp_md_status r=tiny_negative(t);if(r!=HP_MD_OK)return r;}
-    TESTFLAG(1205,4);BR2(1206,1207,hyper);
+    TESTFLAG(1205,KEEP_EXP_RESIDUAL);BR2(1206,1207,hyper);
     if(hyper)hyper_push(t);
     CALL(1208,1209,add_one);J(120A);
     return exp_round(t,false);
@@ -548,7 +553,7 @@ static hp_md_status exp_tiny(trans_ctx *t){
  */
 static hp_md_status exp_reconstruct(trans_ctx *t){
     nut_state *s=t->s;
-    TESTFLAG(11DF,4);BR(11E0,hyper);
+    TESTFLAG(11DF,KEEP_EXP_RESIDUAL);BR(11E0,hyper);
     if(hyper){CALL(11E1,11E2,residual);AL(11E3,AC_EX,W);AL(11E4,AB_EX,W);}
     PT(11E5,13);LC(11E6,6);PT(11E7,5);
     /* Multiply by each elementary factor using shift/add repetitions. */
@@ -594,19 +599,40 @@ static hp_md_status exp_reconstruct(trans_ctx *t){
  * 11DB: 0EE      BC EX W
  * 11DC: 265 046  ?NC GOTO 1199
  */
-static hp_md_status exp_pseudodivide(trans_ctx *t){
-    nut_state *s=t->s;
-    for(;;){
-        CALL(1199,119A,load_weight);J(119B);
-        for(;;){
-            AL(11D3,A_SUB_B,W);BR(11D4,borrow);
-            if(borrow)break;
-            AL(11D2,C_INC,P);
-        }
-        AL(11D5,A_ADD_B,W);TESTPT(11D6,6);BR(11D7,done);
-        if(done)return exp_reconstruct(t);
-        AL(11D8,A_SL,W);AL(11D9,C_DEC,X);DECPT(11DA);
-        AL(11DB,BC_EX,W);J2(11DC,11DD);
+/* Reduce A by copies of the logarithmic weight B. C[P] counts the
+ * accepted factors. After restoring A, 0 <= A < B at this scale. */
+static hp_md_status count_log_factors(trans_ctx *t)
+{
+    nut_state *s = t->s;
+    for (;;) {
+        AL(11D3,A_SUB_B,W);
+        BR(11D4,overshoot);
+        if (overshoot) break;
+        AL(11D2,C_INC,P);
+    }
+    AL(11D5,A_ADD_B,W);
+    return HP_MD_OK;
+}
+
+static hp_md_status exp_pseudodivide(trans_ctx *t)
+{
+    nut_state *s = t->s;
+    for (;;) {
+        CALL(1199,119A,load_weight);
+        J(119B);
+        hp_md_status status = count_log_factors(t);
+        if (status != HP_MD_OK) return status;
+
+        TESTPT(11D6,6);
+        BR(11D7,last_weight);
+        if (last_weight) return exp_reconstruct(t);
+
+        /* Advance one decade and preserve the factor counts across the load. */
+        AL(11D8,A_SL,W);
+        AL(11D9,C_DEC,X);
+        DECPT(11DA);
+        AL(11DB,BC_EX,W);
+        J2(11DC,11DD);
     }
 }
 /* Reduce the integral decades before the pseudo-division. */
@@ -900,23 +926,46 @@ static hp_md_status ln_after_digits(trans_ctx *t){
  * 1314: 094      ? PT= 5
  * 1315: 39B      JNC 1308
  */
-static hp_md_status ln_reduce_digits(trans_ctx *t){
-    nut_state *s=t->s;
-    for(;;){
-        for(;;){
-            AL(12D7,B_FROM_A,W);MC(12D8);J(12D9);
-            for(;;){
-                AL(130A,C_DEC,S);BR(130B,borrow);
-                if(borrow)break;
-                AL(1309,A_SR,W);
-            }
-            C_M(130C);AL(130D,A_ADD_B,W);AL(130E,A_DEC,S);BR(130F,done);
-            if(done)break;
-            AL(12D6,C_INC,P);
+/* Try A + A/10^j in the current decimal scale. B saves the previous A,
+ * M saves C while C.S counts shifts. A failed trial leaves B ready to
+ * restore the last accepted magnitude. Only successes increment C[P]. */
+static hp_md_status reduce_log_decade(trans_ctx *t)
+{
+    nut_state *s = t->s;
+    for (;;) {
+        AL(12D7,B_FROM_A,W);
+        MC(12D8);
+        J(12D9);
+        for (;;) {
+            AL(130A,C_DEC,S);
+            BR(130B,shift_complete);
+            if (shift_complete) break;
+            AL(1309,A_SR,W);
         }
-        AL(1310,C_INC,S);AL(1311,AB_EX,W);AL(1312,A_SL,W);
-        DECPT(1313);TESTPT(1314,5);BR(1315,done);
-        if(done)return ln_after_digits(t);
+        C_M(130C);
+        AL(130D,A_ADD_B,W);
+        AL(130E,A_DEC,S);
+        BR(130F,rejected);
+        if (rejected) return HP_MD_OK;
+        AL(12D6,C_INC,P);
+    }
+}
+
+static hp_md_status ln_reduce_digits(trans_ctx *t)
+{
+    nut_state *s = t->s;
+    for (;;) {
+        hp_md_status status = reduce_log_decade(t);
+        if (status != HP_MD_OK) return status;
+
+        /* Restore from B, scale the residual and select the next factor. */
+        AL(1310,C_INC,S);
+        AL(1311,AB_EX,W);
+        AL(1312,A_SL,W);
+        DECPT(1313);
+        TESTPT(1314,5);
+        BR(1315,last_factor);
+        if (last_factor) return ln_after_digits(t);
         J(1308);
     }
 }
@@ -1410,22 +1459,37 @@ static hp_md_status hyper_add_saved(trans_ctx *t,unsigned i){
  *   0CEB: 1E1 04C  ?NC GOSUB 1378
  *   0CED: 34B      JNC 0CD6
  */
-static hp_md_status hyper_direct(trans_ctx *t,unsigned op){
-    nut_state *s=t->s;
-    bool odd=op!=1,tan=op==2;
-    if(odd)t->flags|=1u<<4;
-    AL(0CC7,C_ZERO,S);CALL(0CC8,0CC9,exp_core);
-    hyper_push(t);
-    if(odd){
-        hp_md_status r=hyper_div_saved(t,1);if(r!=HP_MD_OK)return r;
-        r=hyper_add_saved(t,1);if(r!=HP_MD_OK)return r;
-        if(!tan)return hyper_half(t);
-        hyper_recall(t);hyper_push(t);
+/* E = exp(|x|), u = E - 1. N preserves x. The scratch stack saves
+ * extended operands, so these steps do not round through the public API. */
+static hp_md_status hyper_direct(trans_ctx *t, hyper_function function)
+{
+    nut_state *s = t->s;
+    const bool need_difference = function != H_COSH;
+    if (need_difference) t->flags |= 1u << KEEP_EXP_RESIDUAL;
+
+    AL(0CC7,C_ZERO,S);
+    CALL(0CC8,0CC9,exp_core);
+    hyper_push(t);  /* Save E above the optional residual u. */
+
+    if (need_difference) {
+        /* E - 1/E = u/E + u avoids subtracting two values close to 1. */
+        hp_md_status status = hyper_div_saved(t, 1);
+        if (status != HP_MD_OK) return status;
+        status = hyper_add_saved(t, 1);
+        if (status != HP_MD_OK) return status;
+        if (function == H_SINH) return hyper_half(t);
+
+        /* TANH needs the difference later and E again now. */
+        hyper_recall(t);
+        hyper_push(t);
     }
+
+    /* Form E + 1/E. COSH takes half, TANH divides the saved difference by it. */
     CALL(0CE3,0CE4,reciprocal);
-    hp_md_status r=hyper_add_saved(t,0);if(r!=HP_MD_OK)return r;
-    if(!tan)return hyper_half(t);
-    return hyper_div_saved(t,1);
+    hp_md_status status = hyper_add_saved(t, 0);
+    if (status != HP_MD_OK) return status;
+    if (function == H_COSH) return hyper_half(t);
+    return hyper_div_saved(t, 1);
 }
 /* Original NUT ROM (user-supplied dump):
  *   2800: 00E      A=0 W
@@ -1557,29 +1621,75 @@ static hp_md_status hyper_acosh(trans_ctx *t){
  *   0CDD: 0AE      AC EX W
  *   0CDE: 3E0      RTN
  */
-static hp_md_status hyper_calculate(nut_word x,hp_calc_flags *f,nut_word *out,unsigned op){
-    hp_real_parts p;if(!f||!out||!hp_real_decode(x,&p))return HP_MD_INVALID;
-    nut_state s;nut_reset(&s);s.decimal=true;s.p=12;s.c=x;s.n=x;
-    const bool tiny=!p.mantissa||p.exponent < -7;
-    if((op==1&&tiny))return hp_range_apply(UINT64_C(0x01000000000000),f,out);
-    if(op!=1&&op!=4&&tiny)return hp_range_apply(x,f,out);
-    trans_ctx t={&s,0,0,0,0,{0}};
-    hp_md_status r;
-    /* Intentionally do not pre-reject mathematical domain errors: the
-     * reference sometimes returns zero for large negative ACOSH inputs
-     * after decimal cancellation. Preserve the observed ROM behavior. */
-    if(op<3)r=hyper_direct(&t,op);
-    else if(op==3)r=hyper_asinh(&t);
-    else if(op==4)r=hyper_acosh(&t);
-    else r=hyper_atanh(&t);
-    if(r==HP_MD_DIVZERO)r=HP_MD_DOMAIN;
-    if(r!=HP_MD_OK)return r;
-    if(op!=1&&op!=4){nut_copy(&s,&s.c,x,NUT_S);}
-    return hp_range_apply(s.c,f,out);
+static hp_md_status hyper_calculate(nut_word x, hp_calc_flags *flags, nut_word *out,
+                                    hyper_function function)
+{
+    hp_real_parts input;
+    if (!flags || !out || !hp_real_decode(x, &input)) return HP_MD_INVALID;
+
+    const bool odd = function != H_COSH && function != H_ACOSH;
+    const bool tiny = !input.mantissa || input.exponent < -7;
+    if (tiny && odd) return hp_range_apply(x, flags, out);
+    if (tiny && function == H_COSH) {
+        const nut_word one = UINT64_C(0x01000000000000);
+        return hp_range_apply(one, flags, out);
+    }
+
+    nut_state work = { .c = x, .n = x, .decimal = true, .p = 12 };
+    trans_ctx t = { .s = &work };
+    hp_md_status status;
+    switch (function) {
+    case H_SINH:
+    case H_COSH:
+    case H_TANH:
+        status = hyper_direct(&t, function);
+        break;
+    case H_ASINH:
+        status = hyper_asinh(&t);
+        break;
+    case H_ACOSH:
+        /* Preserve the observed zero after cancellation for some large
+         * negative inputs. Do not preempt the firmware domain checks. */
+        status = hyper_acosh(&t);
+        break;
+    case H_ATANH:
+        status = hyper_atanh(&t);
+        break;
+    default:
+        return HP_MD_INVALID;
+    }
+    if (status == HP_MD_DIVZERO) return HP_MD_DOMAIN;
+    if (status != HP_MD_OK) return status;
+    if (odd) nut_copy(&work, &work.c, x, NUT_S);
+    return hp_range_apply(work.c, flags, out);
 }
-hp_md_status hp_calc_sinh(nut_word x,hp_calc_flags *f,nut_word *o){return hyper_calculate(x,f,o,0);}
-hp_md_status hp_calc_cosh(nut_word x,hp_calc_flags *f,nut_word *o){return hyper_calculate(x,f,o,1);}
-hp_md_status hp_calc_tanh(nut_word x,hp_calc_flags *f,nut_word *o){return hyper_calculate(x,f,o,2);}
-hp_md_status hp_calc_asinh(nut_word x,hp_calc_flags *f,nut_word *o){return hyper_calculate(x,f,o,3);}
-hp_md_status hp_calc_acosh(nut_word x,hp_calc_flags *f,nut_word *o){return hyper_calculate(x,f,o,4);}
-hp_md_status hp_calc_atanh(nut_word x,hp_calc_flags *f,nut_word *o){return hyper_calculate(x,f,o,5);}
+
+hp_md_status hp_calc_sinh(nut_word x, hp_calc_flags *flags, nut_word *out)
+{
+    return hyper_calculate(x, flags, out, H_SINH);
+}
+
+hp_md_status hp_calc_cosh(nut_word x, hp_calc_flags *flags, nut_word *out)
+{
+    return hyper_calculate(x, flags, out, H_COSH);
+}
+
+hp_md_status hp_calc_tanh(nut_word x, hp_calc_flags *flags, nut_word *out)
+{
+    return hyper_calculate(x, flags, out, H_TANH);
+}
+
+hp_md_status hp_calc_asinh(nut_word x, hp_calc_flags *flags, nut_word *out)
+{
+    return hyper_calculate(x, flags, out, H_ASINH);
+}
+
+hp_md_status hp_calc_acosh(nut_word x, hp_calc_flags *flags, nut_word *out)
+{
+    return hyper_calculate(x, flags, out, H_ACOSH);
+}
+
+hp_md_status hp_calc_atanh(nut_word x, hp_calc_flags *flags, nut_word *out)
+{
+    return hyper_calculate(x, flags, out, H_ATANH);
+}

@@ -1,7 +1,7 @@
 # Inside Voyager Core
 ## How the HP-15C real algorithms work, digit by digit
 
-**Edition 0.15** · [NUT processor architecture](../nut/README.md) · [Source baseline](https://github.com/cromagn/voyager-core/tree/8919cc8dae992ef74bfe1605f76c4e0113f57eb4) · [35 native examples](examples.md) · [Register trace](sqrt2.txt) · [Rebuild the figures](#reproduction)
+**Edition 0.16** · [NUT processor architecture](../nut/README.md) · [v0.15 numerical baseline](https://github.com/cromagn/voyager-core/tree/8919cc8dae992ef74bfe1605f76c4e0113f57eb4) · [35 native examples](examples.md) · [Register trace](sqrt2.txt) · [Rebuild the figures](#reproduction)
 
 How does a calculator take a square root when its arithmetic unit can only add, subtract, compare and move digits? Start with [the square-root loop](#square-root). For the precision story, compare [powers](#powers) with [hyperbolic functions](#hyperbolic-functions). For implementation work, start with [the decimal machine](#the-decimal-machine).
 
@@ -16,6 +16,26 @@ How does a calculator take a square root when its arithmetic unit can only add, 
 | How does a rotation become a number? | [SIN, COS, TAN](#circular-functions), [ASIN, ACOS, ATAN](#inverse-circular-functions) | [trig.c](../../math/trig.c) |
 | Why keep the small difference from one? | [SINH, COSH, TANH and inverses](#hyperbolic-functions) | [trans.c](../../math/trans.c) |
 | What exactly has been checked? | [Evidence](#validation), [running the code](#reproduction) | [tests](../../tests/) |
+
+### Reading the C by register role
+
+The v0.16 refactor keeps the public API and the recorded observer boundaries. Start with the numerical stages below. Follow the individual field operations when investigating a carry or a specific trace row. Register roles apply **within a stage** and can change at its next handoff.
+
+| Stage | Reads and preserves | Working registers and result |
+|---|---|---|
+| `hp_rom_add_from_10c3` | Input metadata A/M and magnitudes B/C | Order pairs, complement C if needed and align it using P. A receives the sum, C its metadata, then normalization returns the number in C. |
+| `accumulate_product_digit` | B multiplicand, M sign and scale | Shift A right and add B once per unit consumed from C[P]. The final decrement borrows. |
+| `extract_quotient_digit` | B divisor, M metadata, P position | Repeatedly reduce A, accumulating successful trials in C[P]. Restore the overshoot, then multiply the remainder by ten. |
+| `extract_root_digit` | P position, B/M/N unchanged | A is the scaled remainder. C combines the prefix and trial. Advance the trial only after a successful subtraction. |
+| `count_log_factors` | B logarithmic weight, P position | Reduce A and count in C[P]. Restore the rejected subtraction before the next weight. |
+| `reduce_log_decade` | P position | B backs up A. M backs up C during trial scaling. The caller restores A from B on rejection. |
+| `decompose_angle` and `reconstruct_vector` | Angle mode and quadrant flags | A is the angular residual, B the current weight, C the counts. Reconstruction reuses B as a snapshot and M as a vector component. |
+| `reduce_inverse_vector` and `accumulate_inverse_angle` | Saved sign and complement flags | A/C hold the components, B retains the pre-trial value, M keeps counts. Convert counts and a residual into angle weights. |
+| `hyper_direct` | Original input in N | Use extended scratch operands for the exponential, residual and difference. The calculator adapter restores odd-function signs and applies range to C. |
+
+Carry is transient. A failed trial modifies the working register before the corrective addition or restore. Replacing the trial with an early comparison can change the observed states even if the final digits match.
+
+To compare a build with v0.15, compile that revision in a separate directory and run `python3 tests/compare_numeric.py /path/to/old/libhpcore.so` from the current build. The deterministic sample checks the output word, status and flag 9 across all 22 calculator functions. Use `make test` separately for the historical traces and independent oracles.
 
 ### Reading the evidence
 
@@ -253,7 +273,7 @@ Shading alternates every 45°. For 150° the reduced angle is 30°. In the secon
 
 1. **Reduce.** At `061F–0699`, `prepare_angle`, `choose_angle_scale`, `reduce_quadrants` and `reduce_octant_and_convert` retain the sign and complement decisions. The constant at `2818–2828` represents π/4 as 0.7853981633975. Degree and gradian reductions differ from the radian path.
 2. **Count rotations.** At `069A–06B5`, subtract the current arctangent weight until a borrow, restore once, save the count and rescale. The counts form a pseudo-quotient. Each position describes a different elementary angle, so interpreting the digits as an ordinary decimal angle would be incorrect.
-3. **Reconstruct.** At `06B6–06D8`, `pseudo_multiply` consumes those counts with decimal shifts and additions or subtractions. The residual participates in reconstruction.
+3. **Reconstruct.** At `06B6–06D8`, `reconstruct_vector` consumes those counts with decimal shifts and additions or subtractions. The residual participates in reconstruction.
 4. **Select the output.** At `06D9–06F2` and `071B–0723`, `form_ratio` handles tangent, cotangent, tiny angles and poles. The paths around `06F3–06FE` and `21FF–2211` reuse square, add-one, root and reciprocal operations. `finish_trig` restores the selected signs and output.
 
 For a geometric interpretation let h = 10^(−j). An elementary step sends (u,v) to (u−hv, v+hu), using both **old** coordinates. This rotates by atan(h) and scales both coordinates by sqrt(1+h²). The common scale cancels in v/u. For example, (1,0) becomes (1,0.1) and then (0.99,0.2) after two steps at h = 0.1. The ratio 0.2/0.99 is tan(2 atan(0.1)). This model explains the shift/add method. The native implementation folds scaling into register operations.
@@ -327,7 +347,7 @@ For ASINH, multiplying sqrt(1+a²)−1 by its conjugate gives a²/(sqrt(1+a²)+1
 | Independent Decimal tests where supplied | Numerical error against higher precision | Exact compatibility with every historical quirk |
 | Four figures in this guide | Specific native examples and the SQRT observer | A new independent emulator campaign |
 
-The [test directory](../../tests/) separates these checks. Earlier research notes describe their respective releases. Some describe generated code later replaced by structured C. Use the linked baseline for present control flow. A match with Nonpareil is evidence about the tested ROM behavior. These campaigns do not establish exhaustive correct rounding or physical hardware equivalence.
+The [test directory](../../tests/) separates these checks. Earlier research notes describe their respective releases. Some describe generated code later replaced by structured C. Use the current C sources for the refactored control flow. A match with Nonpareil is evidence about the tested ROM behavior. These campaigns do not establish exhaustive correct rounding or physical hardware equivalence.
 
 ## Reproduction
 

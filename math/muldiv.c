@@ -163,7 +163,8 @@ hp_md_status hp_rom_mul_prepared(nut_state *s,hp_md_observer observer,void *cont
  * 0EED: 1D8      CM EX
  * 0EEE: 2DC      PT= 13
  */
-hp_md_status hp_rom_mul_extended(nut_state *s,hp_md_observer observer,void *context){
+static void prepare_product(nut_state *s, hp_md_observer observer, void *context)
+{
     OBS(0EE5);COPY(b,0,S);
     OBS(0EE6);COPY(c,0,S);
     OBS(0EE7);CM_EX();
@@ -174,6 +175,43 @@ hp_md_status hp_rom_mul_extended(nut_state *s,hp_md_observer observer,void *cont
     OBS(0EEC);COPY(a,0,W);
     OBS(0EED);CM_EX();
     OBS(0EEE);nut_set_pt(s,13);
+}
+
+/* A <- floor(A / 10) + B * C[P]. The final decrement leaves C[P] = 9.
+ * P advances from the least significant digit. M keeps sign and scale. */
+static void accumulate_product_digit(nut_state *s, hp_md_observer observer, void *context)
+{
+    nut_word *const product = &s->a;
+    const nut_word multiplicand = s->b;
+    nut_word *const multiplier = &s->c;
+
+    OBS(0EEF);
+    nut_inc_pt(s);
+    OBS(0EF0);
+    nut_shift(s, product, NUT_W, false);
+    OBS(0EF1);
+    s->carry = false;
+
+    for (;;) {
+        OBS(0EF3);
+        nut_sub(s, multiplier, *multiplier, 0, NUT_P, true);
+        OBS(0EF4);
+        const bool exhausted = s->carry;
+        s->carry = false;
+        if (exhausted) break;
+
+        OBS(0EF2);
+        nut_add(s, product, *product, multiplicand, NUT_W, false);
+    }
+    OBS(0EF5);
+    s->carry = nut_pt(s) == 12;
+    OBS(0EF6);
+    s->carry = false;
+}
+
+hp_md_status hp_rom_mul_extended(nut_state *s, hp_md_observer observer, void *context)
+{
+    prepare_product(s, observer, context);
     /* Multiply in base ten: shift accumulator, count each multiplier digit down, repeatedly add B to A.
      * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
      * --- 0EEF-0EF7 ---
@@ -187,20 +225,10 @@ hp_md_status hp_rom_mul_extended(nut_state *s,hp_md_observer observer,void *cont
      * 0EF6: 3CB      JNC 0EEF
      * 0EF7: 198      C=M
      */
-    /* Little-endian multiplier digits, including three zero digits. */
     do {
-        OBS(0EEF);nut_inc_pt(s);
-        OBS(0EF0);nut_shift(s,&s->a,NUT_W,false);
-        OBS(0EF1);s->carry=false;
-        for(;;){
-            OBS(0EF3);SUB(c,c,0,P,true);
-            OBS(0EF4);bool borrow=s->carry;s->carry=false;
-            if(borrow)break;
-            OBS(0EF2);ADD(a,a,s->b,W,false);
-        }
-        OBS(0EF5);s->carry=nut_pt(s)==12;
-        OBS(0EF6);s->carry=false;
-    }while(nut_pt(s)!=12);
+        accumulate_product_digit(s, observer, context);
+    } while (nut_pt(s) != 12);
+
     OBS(0EF7);COPY(c,s->m,W);
     hp_rom_normalize(s,observer,context);
     return HP_MD_OK;
@@ -286,7 +314,37 @@ hp_md_status hp_rom_div_digits(nut_state *s,hp_md_observer observer,void *contex
     return hp_rom_div_from_0f76(s,observer,context);
 }
 
-hp_md_status hp_rom_div_from_0f76(nut_state *s,hp_md_observer observer,void *context){
+/* A is the partial dividend. B stays fixed. Count accepted subtractions
+ * in C[P]. A failed trial must be restored before scaling A for the next digit. */
+static bool extract_quotient_digit(nut_state *s, hp_md_observer observer, void *context)
+{
+    nut_word *const remainder = &s->a;
+    const nut_word divisor = s->b;
+    nut_word *const quotient = &s->c;
+    unsigned accepted = 0;
+
+    for (;;) {
+        OBS(0F7A);
+        nut_sub(s, remainder, *remainder, divisor, NUT_W, false);
+        OBS(0F7B);
+        const bool overshoot = s->carry;
+        s->carry = false;
+        if (overshoot) break;
+        if (++accepted > 9) return false;
+
+        OBS(0F79);
+        nut_add(s, quotient, *quotient, 0, NUT_P, true);
+    }
+    OBS(0F7C);
+    nut_add(s, remainder, *remainder, divisor, NUT_W, false);
+    OBS(0F7D);
+    nut_shift(s, remainder, NUT_W, true);
+    return true;
+}
+
+/* P walks from 12 to 0. M holds the quotient sign and exponent. */
+hp_md_status hp_rom_div_from_0f76(nut_state *s, hp_md_observer observer, void *context)
+{
     OBS(0F76);nut_set_pt(s,12);
     OBS(0F77);COPY(c,0,W);
     OBS(0F78);s->carry=false;
@@ -302,17 +360,8 @@ hp_md_status hp_rom_div_from_0f76(nut_state *s,hp_md_observer observer,void *con
      * 0F7F: 2D4      ? PT= 13
      * 0F80: 3D3      JNC 0F7A
      */
-    do{
-        unsigned digit=0;
-        for(;;){
-            OBS(0F7A);SUB(a,a,s->b,W,false);
-            OBS(0F7B);bool borrow=s->carry;s->carry=false;
-            if(borrow)break;
-            if(++digit>9)return HP_MD_INVALID;
-            OBS(0F79);ADD(c,c,0,P,true);
-        }
-        OBS(0F7C);ADD(a,a,s->b,W,false);
-        OBS(0F7D);nut_shift(s,&s->a,NUT_W,true);
+    do {
+        if (!extract_quotient_digit(s, observer, context)) return HP_MD_INVALID;
         OBS(0F7E);nut_dec_pt(s);
         OBS(0F7F);s->carry=nut_pt(s)==13;
         OBS(0F80);s->carry=false;

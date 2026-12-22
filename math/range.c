@@ -94,31 +94,58 @@ hp_md_status hp_range_apply(nut_word raw,hp_calc_flags *flags,nut_word *out){
 }
 /* Native C adapter/helper (no individual ROM entry). Route public arithmetic requests to specific kernels and range handling.
  */
-static hp_md_status calculate(nut_word y,nut_word x,hp_calc_flags *flags,nut_word *out,int op){
-    hp_real_parts a,b;
-    if(!flags||!out||!hp_real_decode(y,&a)||!hp_real_decode(x,&b))return HP_MD_INVALID;
-    if(op==3&&!b.mantissa)return HP_MD_DIVZERO;
-    nut_state s;nut_reset(&s);s.decimal=true;s.a=y;s.c=x;
-    hp_md_status r;
-    switch(op){
-    case 0:case 1:r=hp_addsub_rom(&s,op==1,0,0);break;
-    case 2:r=hp_mul_rom(&s,0,0);break;
-    default:r=hp_div_rom(&s,0,0);break;
+typedef enum { ADD, SUBTRACT, MULTIPLY, DIVIDE } binary_operation;
+
+/* The caller owns X and Y. Only local working registers are modified.
+ * C is committed to the caller after a successful arithmetic step. */
+static hp_md_status calculate(nut_word y, nut_word x, hp_calc_flags *flags,
+                              nut_word *out, binary_operation op)
+{
+    hp_real_parts left, right;
+    if (!flags || !out || !hp_real_decode(y, &left) || !hp_real_decode(x, &right))
+        return HP_MD_INVALID;
+    if (op == DIVIDE && !right.mantissa) return HP_MD_DIVZERO;
+
+    nut_state work = { .a = y, .c = x, .decimal = true };
+    hp_md_status status;
+    switch (op) {
+    case ADD:
+    case SUBTRACT:
+        status = hp_addsub_rom(&work, op == SUBTRACT, NULL, NULL);
+        break;
+    case MULTIPLY:
+        status = hp_mul_rom(&work, NULL, NULL);
+        break;
+    case DIVIDE:
+        status = hp_div_rom(&work, NULL, NULL);
+        break;
+    default:
+        return HP_MD_INVALID;
     }
-    return r==HP_MD_OK?hp_range_apply(s.c,flags,out):r;
+    if (status != HP_MD_OK) return status;
+    return hp_range_apply(work.c, flags, out);
 }
-/* Native C adapter/helper (no individual ROM entry). ADD with calculator range policy.
- */
-hp_md_status hp_calc_add(nut_word y,nut_word x,hp_calc_flags *f,nut_word *o){return calculate(y,x,f,o,0);}
-/* Native C adapter/helper (no individual ROM entry). SUB with calculator range policy.
- */
-hp_md_status hp_calc_sub(nut_word y,nut_word x,hp_calc_flags *f,nut_word *o){return calculate(y,x,f,o,1);}
-/* Native C adapter/helper (no individual ROM entry). MUL with calculator range policy.
- */
-hp_md_status hp_calc_mul(nut_word y,nut_word x,hp_calc_flags *f,nut_word *o){return calculate(y,x,f,o,2);}
-/* Native C adapter/helper (no individual ROM entry). DIV with calculator range policy.
- */
-hp_md_status hp_calc_div(nut_word y,nut_word x,hp_calc_flags *f,nut_word *o){return calculate(y,x,f,o,3);}
+
+hp_md_status hp_calc_add(nut_word y, nut_word x, hp_calc_flags *flags, nut_word *out)
+{
+    return calculate(y, x, flags, out, ADD);
+}
+
+hp_md_status hp_calc_sub(nut_word y, nut_word x, hp_calc_flags *flags, nut_word *out)
+{
+    return calculate(y, x, flags, out, SUBTRACT);
+}
+
+hp_md_status hp_calc_mul(nut_word y, nut_word x, hp_calc_flags *flags, nut_word *out)
+{
+    return calculate(y, x, flags, out, MULTIPLY);
+}
+
+hp_md_status hp_calc_div(nut_word y, nut_word x, hp_calc_flags *flags, nut_word *out)
+{
+    return calculate(y, x, flags, out, DIVIDE);
+}
+
 /* Native C adapter/helper (no individual ROM entry). SQRT with calculator range policy and domain mapping.
  */
 hp_md_status hp_calc_sqrt(nut_word x,hp_calc_flags *f,nut_word *o){
