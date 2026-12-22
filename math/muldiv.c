@@ -1,3 +1,4 @@
+#include "rounding_backend.h"
 #include "decimal_digits.h"
 #include "muldiv.h"
 #include "finalize.h"
@@ -19,9 +20,11 @@ static bool valid(const nut_state *s){
  * --- 0F02 ---
  * 0F02: 0EE      BC EX W
  */
-void hp_rom_finish(nut_state *s,hp_md_observer observer,void *context){
-    OBS(0F02);XCH(b,c,W);
-    hp_rom_round(s,observer,context);
+void hp_rom_finish(nut_state *s, hp_md_observer observer, void *context)
+{
+    decimal_work work = {s, observer, context, NULL};
+    stage_rounding_metadata(&work);
+    hp_rom_round(s, observer, context);
 }
 /* Round ten significant BCD digits: double low guard field to detect half, propagate carry and restore sign/exponent; canonicalize zero.
  * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
@@ -46,34 +49,18 @@ void hp_rom_finish(nut_state *s,hp_md_observer observer,void *context){
  * 0F14: 0C6      C=B X
  * 0F15: 3C3      JNC 0F0D
  */
-void hp_rom_round(nut_state *s,hp_md_observer observer,void *context){
-    OBS(0F03);XCH(a,c,W);
-    OBS(0F04);nut_set_pt(s,12);
-    OBS(0F05);COPY(a,s->c,W);
-    OBS(0F06);ADD(c,c,s->c,X,false);
-    OBS(0F07);bool round=s->carry;s->carry=false;
-    bool overflow=false;
-    if(round){
-        OBS(0F08);ADD(c,c,0,M,true);
-        OBS(0F09);overflow=s->carry;s->carry=false;
-    }
-    if(overflow){
-        OBS(0F0A);COPY(c,s->b,X);
-        OBS(0F0B);ADD(c,c,0,X,true);
-        OBS(0F0C);ADD(c,c,0,P,true);
-    }else{
-        OBS(0F14);COPY(c,s->b,X);
-        OBS(0F15);s->carry=false;
-    }
-    OBS(0F0D);COPY(c,s->b,S);
-    OBS(0F0E);XCH(a,b,W);
-    OBS(0F0F);nut_test_zero(s,s->c,NUT_M,true);
-    OBS(0F10);bool nonzero=s->carry;s->carry=false;
-    if(!nonzero){
-        OBS(0F11);COPY(c,0,W);
-        OBS(0F12);COPY(a,0,S);
-        OBS(0F13);s->carry=false;
-    }
+void hp_rom_round(nut_state *s, hp_md_observer observer, void *context)
+{
+    decimal_work work = {s, observer, context, NULL};
+    save_unrounded_digits(&work);
+    /* Half up in magnitude. Only a carry through all ten digits changes scale. */
+    if (guard_at_least_half(&work) && increment_mantissa_overflows(&work))
+        round_to_next_decade(&work);
+    else
+        retain_exponent(&work);
+
+    restore_result_sign(&work);
+    if (!rounded_mantissa_nonzero(&work)) canonicalize_zero(&work);
 }
 /* Detect a high leading digit, increment exponent and shift right if necessary. Preserve extended product in M.
  * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
@@ -86,17 +73,13 @@ void hp_rom_round(nut_state *s,hp_md_observer observer,void *context){
  * 0EFD: 3CE      C SR W
  * 0EFE: 0AE      AC EX W
  */
-void hp_rom_normalize(nut_state *s,hp_md_observer observer,void *context){
-    OBS(0EF8);XCH(a,c,W);
-    OBS(0EF9);COPY(m,s->c,W);
-    OBS(0EFA);nut_test_zero(s,s->c,NUT_S,true);
-    OBS(0EFB);bool high=s->carry;s->carry=false;
-    if(high){
-        OBS(0EFC);ADD(a,a,0,X,true);
-        OBS(0EFD);nut_shift(s,&s->c,NUT_W,false);
-    }
-    OBS(0EFE);XCH(a,c,W);
-    hp_rom_normalize_mantissa(s,observer,context);
+void hp_rom_normalize(nut_state *s, hp_md_observer observer, void *context)
+{
+    decimal_work work = {s, observer, context, NULL};
+    save_extended_magnitude(&work);
+    if (has_extra_leading_digit(&work)) shift_into_next_decade(&work);
+    stage_mantissa(&work);
+    hp_rom_normalize_mantissa(s, observer, context);
 }
 /* Check nonzero mantissa and left-normalize one digit per iteration, decrementing exponent.
  * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
@@ -111,21 +94,15 @@ void hp_rom_normalize(nut_state *s,hp_md_observer observer,void *context){
  * 0F1E: 3EA      A SL WP
  * 0F1F: 3E3      JNC 0F1B
  */
-void hp_rom_normalize_mantissa(nut_state *s,hp_md_observer observer,void *context){
-    OBS(0EFF);nut_set_pt(s,12);
-    OBS(0F00);nut_test_zero(s,s->a,NUT_WP,true);
-    OBS(0F01);bool nonzero=s->carry;s->carry=false;
-    if(nonzero){
-        for(;;){
-            OBS(0F1B);nut_test_zero(s,s->a,NUT_P,true);
-            OBS(0F1C);bool top=s->carry;s->carry=false;
-            if(top)break;
-            OBS(0F1D);SUB(c,c,0,X,true);
-            OBS(0F1E);nut_shift(s,&s->a,NUT_WP,true);
-            OBS(0F1F);s->carry=false;
-        }
+void hp_rom_normalize_mantissa(nut_state *s, hp_md_observer observer, void *context)
+{
+    decimal_work work = {s, observer, context, NULL};
+    /* Zero has no leading significant digit to find. */
+    if (has_significant_digits(&work)) {
+        while (!leading_digit_nonzero(&work))
+            shift_into_previous_decade(&work);
     }
-    hp_rom_finish(s,observer,context);
+    hp_rom_finish(s, observer, context);
 }
 /* MUL entry: move the mantissa into B.
  * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).

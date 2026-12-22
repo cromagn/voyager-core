@@ -1,7 +1,7 @@
 # Inside Voyager Core
 ## How the HP-15C real algorithms work, digit by digit
 
-**Edition 0.17** · [NUT processor architecture](../nut/README.md) · [v0.16 numerical baseline](https://github.com/cromagn/voyager-core/tree/fad09d04f4b80f3bc1a98023b294c208fcd1fcd9) · [35 native examples](examples.md) · [Register trace](sqrt2.txt) · [Rebuild the figures](#reproduction)
+**Edition 0.18** · [NUT processor architecture](../nut/README.md) · [v0.17 numerical baseline](https://github.com/cromagn/voyager-core/tree/ff6efd0578319b30de5c46b943fa99bc9b580cd3) · [35 native examples](examples.md) · [Register trace](sqrt2.txt) · [Rebuild the figures](#reproduction)
 
 How does a calculator take a square root when its arithmetic unit can only add, subtract, compare and move digits? Start with [the square-root loop](#square-root). For the precision story, compare [powers](#powers) with [hyperbolic functions](#hyperbolic-functions). For implementation work, start with [the decimal machine](#the-decimal-machine).
 
@@ -43,7 +43,15 @@ The square root uses the same loop with a growing term. Each success updates C, 
 
 [decimal_backend.h](../../math/decimal_backend.h) binds these actions to packed BCD fields, carry handling, step budgets and trace addresses. The ROM listings remain beside the C stages. The public interfaces are unchanged.
 
-To compare a build with v0.16, compile that revision in a separate directory and run `python3 tests/compare_numeric.py /path/to/old/libhpcore.so` from the current build. The deterministic sample checks the output word, status and flag 9 across all 22 calculator functions. Run `python3 tests/compare_digit_traces.py /path/to/old/libhpcore.so` for pre-step register snapshots and exit states of MUL, DIV, SQRT and EXP. Trig has no such observer. Use `make test` separately for the historical traces and independent oracles.
+### Signed sums and rounding
+
+Follow [addsub.c](../../math/addsub.c) from `hp_rom_add_from_10c3`. Both operations use the same sum after subtraction reverses the sign of X. A bias of 500 makes signed decimal exponents sortable. Compare mantissas only when exponents tie. If either operand is zero, skip alignment and still remove the bias.
+
+For unlike signs, complement the smaller magnitude. If the exponents differ, reserve an extra decimal place before shifting. This matters for cancellation such as 1 − 0.9999999999, where the answer is 0.0000000001. [addsub_backend.h](../../math/addsub_backend.h) tracks the sign extension and the point where no working digits remain.
+
+In [muldiv.c](../../math/muldiv.c), normalization moves the first significant digit into place and adjusts the exponent. Zero bypasses the shift loop. Rounding doubles the three guard digits. A carry means the discarded part is at least half a unit in the last place. Increment the magnitude once. If all ten digits roll over, restore a leading one and increase the exponent. For example, 9.999999999 + 0.0000000005 rounds to 10. The register transitions are in [rounding_backend.h](../../math/rounding_backend.h).
+
+To compare a build with v0.17, compile that revision in a separate directory and run `python3 tests/compare_numeric.py /path/to/old/libhpcore.so` from the current build. The deterministic sample checks the output word, status and flag 9 across all 22 calculator functions. Run `python3 tests/compare_digit_traces.py /path/to/old/libhpcore.so` for pre-step register snapshots and exit states of ADD, SUB, MUL, DIV, SQRT and EXP. Trig has no such observer. Use `make test` separately for the historical traces and independent oracles.
 
 ### Reading the evidence
 

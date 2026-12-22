@@ -10,7 +10,7 @@
 
 [Project philosophy](#why-voyager-core) · [Architecture](#architecture) · [Current capabilities](#current-capabilities) · [Validation](#validation) · [Getting started](#getting-started) · [Historical references](#historical-references)
 
-> **Status:** v0.17 — experimental real-number arithmetic core, based on the HP-15C numerical routines. Not a complete calculator or a cycle-accurate emulator. Licensing is limited in scope; see [License and provenance](#license-and-provenance).
+> **Status:** v0.18 — experimental real-number arithmetic core, based on the HP-15C numerical routines. Not a complete calculator or a cycle-accurate emulator. Licensing is limited in scope; see [License and provenance](#license-and-provenance).
 
 ---
 
@@ -257,6 +257,7 @@ The repository retains the incremental work from the first digit primitives thro
 - **v0.15:** six real hyperbolic functions, extended EXP residual and LN(1+x) paths, 1,284 reference comparisons.
 - **v0.16:** [numerical stages and register roles](docs/algorithms/README.md#reading-the-c-by-register-role), with a repeatable comparison against the previous library.
 - **v0.17:** [decimal digit algorithms](docs/algorithms/README.md#counting-terms-in-decimal) with shared restoring subtraction, a separate BCD backend and register trace comparison.
+- **v0.18:** [signed sums and rounding](docs/algorithms/README.md#signed-sums-and-rounding) with decimal alignment, normalization and carry handling separated from register operations.
 
 ### Research directions
 
