@@ -1,7 +1,7 @@
 # Inside Voyager Core
 ## How the HP-15C real algorithms work, digit by digit
 
-**Edition 0.16** · [NUT processor architecture](../nut/README.md) · [v0.15 numerical baseline](https://github.com/cromagn/voyager-core/tree/8919cc8dae992ef74bfe1605f76c4e0113f57eb4) · [35 native examples](examples.md) · [Register trace](sqrt2.txt) · [Rebuild the figures](#reproduction)
+**Edition 0.17** · [NUT processor architecture](../nut/README.md) · [v0.16 numerical baseline](https://github.com/cromagn/voyager-core/tree/fad09d04f4b80f3bc1a98023b294c208fcd1fcd9) · [35 native examples](examples.md) · [Register trace](sqrt2.txt) · [Rebuild the figures](#reproduction)
 
 How does a calculator take a square root when its arithmetic unit can only add, subtract, compare and move digits? Start with [the square-root loop](#square-root). For the precision story, compare [powers](#powers) with [hyperbolic functions](#hyperbolic-functions). For implementation work, start with [the decimal machine](#the-decimal-machine).
 
@@ -35,7 +35,15 @@ The v0.16 refactor keeps the public API and the recorded observer boundaries. St
 
 Carry is transient. A failed trial modifies the working register before the corrective addition or restore. Replacing the trial with an early comparison can change the observed states even if the final digits match.
 
-To compare a build with v0.15, compile that revision in a separate directory and run `python3 tests/compare_numeric.py /path/to/old/libhpcore.so` from the current build. The deterministic sample checks the output word, status and flag 9 across all 22 calculator functions. Use `make test` separately for the historical traces and independent oracles.
+### Counting terms in decimal
+
+In [decimal_digits.h](../../math/decimal_digits.h), `count_fitting_terms` answers one question. How many times can we subtract the current term before the residual goes negative? For example, with 23 and a fixed divisor of 7, the residual visits 16, 9 and 2. A fourth trial borrows. Adding 7 back recovers 2, and the next division step starts with 20. The digit is 3.
+
+The square root uses the same loop with a growing term. Each success updates C, so the next subtraction must read the new value. Freezing the initial term would turn this into ordinary division. EXP and circular functions keep their weight fixed for one count and let the caller change scale. Multiplication runs a separate addition loop, consuming units of a multiplier digit.
+
+[decimal_backend.h](../../math/decimal_backend.h) binds these actions to packed BCD fields, carry handling, step budgets and trace addresses. The ROM listings remain beside the C stages. The public interfaces are unchanged.
+
+To compare a build with v0.16, compile that revision in a separate directory and run `python3 tests/compare_numeric.py /path/to/old/libhpcore.so` from the current build. The deterministic sample checks the output word, status and flag 9 across all 22 calculator functions. Run `python3 tests/compare_digit_traces.py /path/to/old/libhpcore.so` for pre-step register snapshots and exit states of MUL, DIV, SQRT and EXP. Trig has no such observer. Use `make test` separately for the historical traces and independent oracles.
 
 ### Reading the evidence
 

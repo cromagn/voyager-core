@@ -1,6 +1,6 @@
+#include "decimal_digits.h"
 #include "sqrt.h"
 
-#define OBS(pc) do { if (observer) observer(0x##pc, s, context); } while (0)
 
 /* Digit-by-digit square root: subtract successive trial terms, restore the excess, shift the remainder and move the digit pointer. The C loop enters at 0FD3 and ends via 0FAF.
  * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
@@ -21,35 +21,12 @@
 /* A tracks the scaled remainder. C combines the accepted root prefix
  * and a growing trial term. Only the low field through P moves right.
  * B, M, N, P and Q are unchanged by this single-digit step. */
-static bool extract_root_digit(nut_state *s, hp_sqrt_observer observer, void *context)
+static bool extract_root_digit(decimal_work *work)
 {
-    nut_word *const remainder = &s->a;
-    nut_word *const trial = &s->c;
-    unsigned accepted = 0;
-
-    OBS(0FD3);
-    nut_shift(s, trial, NUT_WP, false);
-    OBS(0FD4);
-    s->carry = false;
-
-    for (;;) {
-        OBS(0FCC);
-        nut_sub(s, remainder, *remainder, *trial, NUT_W, false);
-        OBS(0FCD);
-        const bool overshoot = s->carry;
-        s->carry = false;
-        if (overshoot) break;
-        if (++accepted > 10) return false; /* Original loop safety bound. */
-
-        OBS(0FCB);
-        nut_add(s, trial, *trial, 0, NUT_P, true);
-    }
-
-    /* Undo the rejected trial, then expose the next decimal position. */
-    OBS(0FCE);
-    nut_add(s, remainder, *remainder, *trial, NUT_W, false);
-    OBS(0FCF);
-    nut_shift(s, remainder, NUT_W, true);
+    align_root_term(work);
+    /* Preserve the original ten-success safety bound. */
+    if (!count_fitting_terms(work, ROOT_TERM, 10)) return false;
+    scale_remainder(work, ROOT_TERM);
     return true;
 }
 
@@ -58,21 +35,11 @@ bool hp_sqrt_digits(nut_state *s, hp_sqrt_observer observer, void *context)
     if(!s||!s->decimal||s->select_q||s->p!=12||
        s->c!=UINT64_C(0x05000000000000)||!nut_is_bcd(s->a)||
        s->a<UINT64_C(0x00500000000000)||s->a>=UINT64_C(0x50000000000000))return false;
-    for (;;) {
-        if (!extract_root_digit(s, observer, context)) return false;
-        OBS(0FD0);
-        s->carry = nut_pt(s) == 0;
-        OBS(0FD1);
-        const bool last_digit = s->carry;
-        s->carry = false;
-        if (last_digit) {
-            OBS(0FAF);
-            return true;
-        }
-        OBS(0FD2);
-        nut_dec_pt(s);
-    }
-#undef OBS
+    decimal_work work = {s, observer, context, NULL};
+    do {
+        if (!extract_root_digit(&work)) return false;
+    } while (next_root_place(&work));
+    return true;
 }
 /* Native C adapter/helper (no individual ROM entry). Convenience interface: form 5 times mantissa, call original digit loop, then round at ten digits. Reference preparation/rounding below; this helper is not a full ROM entry.
  * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).

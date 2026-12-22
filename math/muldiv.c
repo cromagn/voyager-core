@@ -1,3 +1,4 @@
+#include "decimal_digits.h"
 #include "muldiv.h"
 #include "finalize.h"
 #define OBS(pc) do { if(observer) observer(0x##pc,s,context); } while(0)
@@ -179,34 +180,12 @@ static void prepare_product(nut_state *s, hp_md_observer observer, void *context
 
 /* A <- floor(A / 10) + B * C[P]. The final decrement leaves C[P] = 9.
  * P advances from the least significant digit. M keeps sign and scale. */
-static void accumulate_product_digit(nut_state *s, hp_md_observer observer, void *context)
+static void accumulate_product_digit(decimal_work *work)
 {
-    nut_word *const product = &s->a;
-    const nut_word multiplicand = s->b;
-    nut_word *const multiplier = &s->c;
-
-    OBS(0EEF);
-    nut_inc_pt(s);
-    OBS(0EF0);
-    nut_shift(s, product, NUT_W, false);
-    OBS(0EF1);
-    s->carry = false;
-
-    for (;;) {
-        OBS(0EF3);
-        nut_sub(s, multiplier, *multiplier, 0, NUT_P, true);
-        OBS(0EF4);
-        const bool exhausted = s->carry;
-        s->carry = false;
-        if (exhausted) break;
-
-        OBS(0EF2);
-        nut_add(s, product, *product, multiplicand, NUT_W, false);
+    align_partial_product(work);
+    while (consume_multiplier_unit(work)) {
+        add_multiplicand(work);
     }
-    OBS(0EF5);
-    s->carry = nut_pt(s) == 12;
-    OBS(0EF6);
-    s->carry = false;
 }
 
 hp_md_status hp_rom_mul_extended(nut_state *s, hp_md_observer observer, void *context)
@@ -225,9 +204,10 @@ hp_md_status hp_rom_mul_extended(nut_state *s, hp_md_observer observer, void *co
      * 0EF6: 3CB      JNC 0EEF
      * 0EF7: 198      C=M
      */
+    decimal_work work = {s, observer, context, NULL};
     do {
-        accumulate_product_digit(s, observer, context);
-    } while (nut_pt(s) != 12);
+        accumulate_product_digit(&work);
+    } while (more_multiplier_digits(&work));
 
     OBS(0EF7);COPY(c,s->m,W);
     hp_rom_normalize(s,observer,context);
@@ -316,29 +296,10 @@ hp_md_status hp_rom_div_digits(nut_state *s,hp_md_observer observer,void *contex
 
 /* A is the partial dividend. B stays fixed. Count accepted subtractions
  * in C[P]. A failed trial must be restored before scaling A for the next digit. */
-static bool extract_quotient_digit(nut_state *s, hp_md_observer observer, void *context)
+static bool extract_quotient_digit(decimal_work *work)
 {
-    nut_word *const remainder = &s->a;
-    const nut_word divisor = s->b;
-    nut_word *const quotient = &s->c;
-    unsigned accepted = 0;
-
-    for (;;) {
-        OBS(0F7A);
-        nut_sub(s, remainder, *remainder, divisor, NUT_W, false);
-        OBS(0F7B);
-        const bool overshoot = s->carry;
-        s->carry = false;
-        if (overshoot) break;
-        if (++accepted > 9) return false;
-
-        OBS(0F79);
-        nut_add(s, quotient, *quotient, 0, NUT_P, true);
-    }
-    OBS(0F7C);
-    nut_add(s, remainder, *remainder, divisor, NUT_W, false);
-    OBS(0F7D);
-    nut_shift(s, remainder, NUT_W, true);
+    if (!count_fitting_terms(work, DIVISOR, 9)) return false;
+    scale_remainder(work, DIVISOR);
     return true;
 }
 
@@ -360,12 +321,10 @@ hp_md_status hp_rom_div_from_0f76(nut_state *s, hp_md_observer observer, void *c
      * 0F7F: 2D4      ? PT= 13
      * 0F80: 3D3      JNC 0F7A
      */
+    decimal_work work = {s, observer, context, NULL};
     do {
-        if (!extract_quotient_digit(s, observer, context)) return HP_MD_INVALID;
-        OBS(0F7E);nut_dec_pt(s);
-        OBS(0F7F);s->carry=nut_pt(s)==13;
-        OBS(0F80);s->carry=false;
-    }while(nut_pt(s)!=13);
+        if (!extract_quotient_digit(&work)) return HP_MD_INVALID;
+    } while (next_quotient_place(&work));
     /* Restore metadata and hand off to rounding.
      * ROM reference (address : 10-bit word(s) : decoded NUT mnemonic).
      * --- 0F81-0F84 ---

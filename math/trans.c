@@ -1,3 +1,4 @@
+#include "decimal_digits.h"
 #include "trans.h"
 #include "finalize.h"
 #include "sqrt.h"
@@ -603,15 +604,9 @@ static hp_md_status exp_reconstruct(trans_ctx *t){
  * accepted factors. After restoring A, 0 <= A < B at this scale. */
 static hp_md_status count_log_factors(trans_ctx *t)
 {
-    nut_state *s = t->s;
-    for (;;) {
-        AL(11D3,A_SUB_B,W);
-        BR(11D4,overshoot);
-        if (overshoot) break;
-        AL(11D2,C_INC,P);
-    }
-    AL(11D5,A_ADD_B,W);
-    return HP_MD_OK;
+    decimal_work work = {t->s, t->observer, t->context, &t->steps};
+    return count_fitting_terms(&work, LOG_WEIGHT, 0)
+        ? HP_MD_OK : HP_MD_INVALID;
 }
 
 static hp_md_status exp_pseudodivide(trans_ctx *t)

@@ -1,3 +1,4 @@
+#include "decimal_digits.h"
 #include "trig.h"
 #include "finalize.h"
 #include "sqrt.h"
@@ -514,15 +515,9 @@ static hp_md_status prepare_residual(trig_ctx *t,bool *tiny){
  * C.S counts this weight. Restore A once to undo the failed trial. */
 static hp_md_status count_rotations(trig_ctx *t)
 {
-    nut_state *s = t->s;
-    for (;;) {
-        AL(A_SUB_B,W);
-        const bool overshoot = branch(s);
-        if (overshoot) break;
-        AL(C_INC,S);
-    }
-    AL(A_ADD_B,W);
-    return HP_MD_OK;
+    decimal_work work = {t->s, NULL, NULL, &t->steps};
+    return count_fitting_terms(&work, ANGLE_WEIGHT, 0)
+        ? HP_MD_OK : HP_MD_INVALID;
 }
 
 /* A holds the angular residual, B the active atan weight. C collects
